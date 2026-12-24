@@ -2,7 +2,7 @@
 
 All notable changes to dikt. `dikt changelog` prints this file.
 
-## 1.0.0 (release candidate)
+## 1.0.0 (2026-12-24)
 
 Search that understands questions, in English and Ukrainian.
 

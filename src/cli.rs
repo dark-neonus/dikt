@@ -9,8 +9,13 @@ use clap::{Args, Parser, Subcommand};
 use serde_json::{Map, Value, json};
 
 use crate::bail;
+use crate::convert::convert;
 use crate::error::{Error, Result};
+use crate::index::{Corpus, Index, Vectors};
 use crate::init::{self, Agent};
+use crate::search::{Filters, Outcome, Range, field_filter, search};
+use crate::settings::Settings;
+use crate::setup;
 use crate::store::{
     Change, Item, Items, Store, created_micros, default_author, discover_root, parse_date, prefix,
     require, today,
@@ -214,7 +219,109 @@ enum Command {
     Backlog,
     /// Validate schemas, tags, references, filenames and lifecycle relationships.
     Validate,
+    /// Ask a question in plain English or Ukrainian; best matches first, with their source.
+    ///
+    /// Combines keyword and semantic search (`dikt index setup` installs the model once).
+    /// Filters apply before ranking. Dates are inclusive.
+    #[command(verbatim_doc_comment)]
+    Search {
+        /// The question, or an item's ID or title.
+        question: String,
+        /// What to search: items, or the free-form folders (context, docs, guides, procedures, tools).
+        #[arg(long = "in", value_enum, default_value_t = Corpus::Items)]
+        corpus: Corpus,
+        /// task, idea, knowledge or decision. Repeat to allow several.
+        #[arg(long = "type")]
+        kind: Vec<String>,
+        /// Repeat to allow several.
+        #[arg(long)]
+        status: Vec<String>,
+        /// Repeat to require several.
+        #[arg(long)]
+        tag: Vec<String>,
+        /// Created by this author (exact match).
+        #[arg(long)]
+        author: Option<String>,
+        /// Decisions based on this item ID.
+        #[arg(long)]
+        based_on: Option<String>,
+        /// Items that refer to this ID in any way.
+        #[arg(long)]
+        related: Option<String>,
+        /// Created on or after YYYY-MM-DD.
+        #[arg(long)]
+        created_after: Option<String>,
+        /// Created on or before YYYY-MM-DD.
+        #[arg(long)]
+        created_before: Option<String>,
+        /// Updated on or after YYYY-MM-DD.
+        #[arg(long)]
+        updated_after: Option<String>,
+        /// Updated on or before YYYY-MM-DD.
+        #[arg(long)]
+        updated_before: Option<String>,
+        /// Due on or after YYYY-MM-DD.
+        #[arg(long)]
+        due_after: Option<String>,
+        /// Due on or before YYYY-MM-DD.
+        #[arg(long)]
+        due_before: Option<String>,
+        /// Any other metadata, e.g. `priority=1`, `revisit=null` or `links.jira=ABC-1`. Repeatable.
+        #[arg(long = "where", value_name = "FIELD=VALUE")]
+        fields: Vec<String>,
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
+        limit: u64,
+        /// Machine-readable JSON output.
+        #[arg(long = "json")]
+        as_json: bool,
+    },
+    /// Manage the local search index and the semantic model.
+    Index {
+        #[command(subcommand)]
+        action: IndexAction,
+    },
+    /// Convert a PDF, DOCX, PPTX, XLSX, XLS, CSV or DOC file to searchable Markdown in docs/.
+    ///
+    /// Only text is extracted: no images and no OCR. The original file stays the source of truth.
+    #[command(verbatim_doc_comment)]
+    Convert {
+        file: PathBuf,
+        /// Name of the Markdown file (default: the original file's name).
+        #[arg(long)]
+        name: Option<String>,
+        /// Replace the Markdown file even if it was edited by hand or came from another file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Show what changed in each version of dikt.
+    Changelog,
+    /// Meow.
+    Meow,
 }
+
+#[derive(Subcommand)]
+enum IndexAction {
+    /// Download the semantic model (once per computer, 135 MB) and build the index.
+    Setup {
+        /// Take the model files from this folder instead of downloading them.
+        #[arg(long)]
+        from: Option<PathBuf>,
+    },
+    /// Bring the index up to date. An interrupted build continues where it stopped.
+    Build {
+        /// Rebuild everything from scratch.
+        #[arg(long)]
+        full: bool,
+    },
+    /// Show the state of the index and the model.
+    Status,
+}
+
+const CHANGELOG: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/CHANGELOG.md"));
+const CAT: &str = r"  ^~^  ,
+ ('Y') )
+ /   \/
+(\|||/) meow";
 
 /// Parse FIELD=VALUE pairs; values are JSON when parseable, otherwise strings.
 fn assignments(values: &[String]) -> Result<Map<String, Value>> {
@@ -327,6 +434,143 @@ fn open_store(root: Option<PathBuf>) -> Result<Store> {
     Store::new(&resolved)
 }
 
+fn build_index(io: &mut Io, store: &Store, full: bool) -> Result<()> {
+    let settings = Settings::load(store)?;
+    let model = if !settings.search.semantic {
+        io.warn("Semantic search is turned off in dikt.toml; building the keyword index only.")?;
+        None
+    } else if !setup::installed() {
+        io.warn("Semantic model not installed (run `dikt index setup`); building the keyword index only.")?;
+        None
+    } else {
+        Some(setup::load()?)
+    };
+    for corpus in [Corpus::Items, Corpus::Docs] {
+        let index = Index::refresh(store, corpus, settings.docs.reports, full)?;
+        for warning in &index.warnings {
+            io.warn(format!("Warning: {warning}"))?;
+        }
+        let mut embedded = 0;
+        if let Some(model) = &model
+            && !index.documents.is_empty()
+        {
+            let mut vectors = Vectors::default();
+            let mut announced = 0;
+            embedded = index.embed(store, model, &mut vectors, full, &mut |done, total| {
+                // Short builds stay quiet; long ones report every tenth.
+                let tenth = done * 10 / total.max(1);
+                if total > 200 && (done == 0 || tenth > announced) {
+                    announced = tenth;
+                    let _ = writeln!(io.err, "{}: {done} of {total} parts", corpus.name());
+                    let _ = io.err.flush();
+                }
+            })?;
+        }
+        io.line(format!(
+            "{}: {} files ({} updated, {} removed), {} parts embedded",
+            corpus.name(),
+            index.documents.len(),
+            index.updated,
+            index.removed,
+            embedded
+        ))?;
+    }
+    Ok(())
+}
+
+fn index_status(io: &mut Io, store: &Store) -> Result<()> {
+    let settings = Settings::load(store)?;
+    let state = match (settings.search.semantic, setup::installed()) {
+        (false, _) => "turned off in dikt.toml",
+        (true, true) => "installed",
+        (true, false) => "not installed (run `dikt index setup`)",
+    };
+    io.line(format!("Semantic model: {} ({state})", setup::MODEL))?;
+    if setup::installed() {
+        io.line(format!("Model folder: {}", setup::directory()?.display()))?;
+    }
+    for corpus in [Corpus::Items, Corpus::Docs] {
+        let index = Index::inspect(store, corpus, settings.docs.reports)?;
+        let missing = index.missing(&index.vectors()).len();
+        io.line(format!(
+            "{}: {} files, {} new or changed, {} deleted since the last update; {} of {} parts not embedded; {:.1} MB",
+            corpus.name(),
+            index.documents.len(),
+            index.updated,
+            index.removed,
+            missing,
+            index.chunks().count(),
+            index.size() as f64 / 1e6
+        ))?;
+        for warning in index
+            .warnings
+            .iter()
+            .chain(&crate::index::outdated(store, &index))
+        {
+            io.warn(format!("Warning: {warning}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn show(io: &mut Io, question: &str, outcome: &Outcome, as_json: bool) -> Result<()> {
+    for warning in &outcome.warnings {
+        io.warn(format!("Warning: {warning}"))?;
+    }
+    for note in &outcome.notes {
+        io.warn(note)?;
+    }
+    if as_json {
+        let value = json!({
+            "question": question,
+            "mode": if outcome.semantic { "hybrid" } else { "keyword" },
+            "good_match": !outcome.hits.is_empty(),
+            "total": outcome.total,
+            "results": outcome.hits.iter().map(|hit| hit.json()).collect::<Vec<_>>(),
+            "warnings": outcome.warnings,
+        });
+        return io.line(serde_json::to_string_pretty(&value).expect("JSON serialization"));
+    }
+    if outcome.hits.is_empty() {
+        return io.line("No good match.");
+    }
+    for hit in &outcome.hits {
+        let row = hit.json();
+        let text = |name: &str| row[name].as_str().unwrap_or("").to_string();
+        let item = !text("id").is_empty();
+        io.line(format!(
+            "{:.2} {}  {}{}",
+            hit.score,
+            hit.label.name(),
+            if item {
+                format!("{} [{} {}] ", text("id"), text("status"), text("type"))
+            } else {
+                String::new()
+            },
+            hit.title
+        ))?;
+        let section = if hit.section.is_empty() {
+            String::new()
+        } else {
+            format!(" > {}", hit.section)
+        };
+        io.line(format!("    {}{section}", hit.path))?;
+        if !hit.snippet.is_empty() {
+            io.line(format!("    {}", hit.snippet))?;
+        }
+        if row.get("superseded_by").is_some() {
+            io.line(format!("    Replaced by {}", text("superseded_by")))?;
+        }
+    }
+    if outcome.total > outcome.hits.len() {
+        io.warn(format!(
+            "{} more; use --limit to see them",
+            outcome.total - outcome.hits.len()
+        ))?;
+    }
+    Ok(())
+}
+
 fn execute(cli: Cli, io: &mut Io) -> Result<()> {
     if let Command::Init {
         path,
@@ -338,13 +582,18 @@ fn execute(cli: Cli, io: &mut Io) -> Result<()> {
         let report = init::init(&path, &agents, refresh, command.as_deref())?;
         return io.line(report);
     }
+    match cli.command {
+        Command::Changelog => return io.line(CHANGELOG.trim_end()),
+        Command::Meow => return io.line(CAT),
+        _ => {}
+    }
     let mut store = open_store(cli.root)?;
     if matches!(cli.command, Command::Add { .. } | Command::Promote { .. }) {
         let author = default_author(&store.root);
         store = store.with_author(author);
     }
     match cli.command {
-        Command::Init { .. } => unreachable!(),
+        Command::Init { .. } | Command::Changelog | Command::Meow => unreachable!(),
         Command::Add {
             kind,
             title,
@@ -639,6 +888,72 @@ fn execute(cli: Cli, io: &mut Io) -> Result<()> {
             io.line("Backlog.md")
         }
         Command::Validate => io.line(format!("Valid: {} items", store.load()?.len())),
+        Command::Search {
+            question,
+            corpus,
+            kind,
+            status,
+            tag,
+            author,
+            based_on,
+            related,
+            created_after,
+            created_before,
+            updated_after,
+            updated_before,
+            due_after,
+            due_before,
+            fields,
+            limit,
+            as_json,
+        } => {
+            for kind in &kind {
+                if prefix(kind).is_none() {
+                    bail!("Unknown type: {kind}");
+                }
+            }
+            let range = |after: Option<String>, before: Option<String>| -> Result<Range> {
+                for value in [&after, &before].into_iter().flatten() {
+                    parse_date(value)?;
+                }
+                Ok(Range { after, before })
+            };
+            let filters = Filters {
+                kinds: kind,
+                statuses: status,
+                tags: tag,
+                author,
+                based_on,
+                related,
+                created: range(created_after, created_before)?,
+                updated: range(updated_after, updated_before)?,
+                due: range(due_after, due_before)?,
+                fields: fields
+                    .iter()
+                    .map(|text| field_filter(text))
+                    .collect::<Result<_>>()?,
+            };
+            if corpus == Corpus::Docs && !filters.is_empty() {
+                bail!("Filters describe items and cannot be used with --in docs");
+            }
+            let outcome = search(&store, corpus, &question, &filters, limit as usize)?;
+            show(io, &question, &outcome, as_json)
+        }
+        Command::Index { action } => match action {
+            IndexAction::Setup { from } => {
+                let folder = setup::install(from.as_deref(), &mut |line| {
+                    let _ = writeln!(io.err, "{line}");
+                    let _ = io.err.flush();
+                })?;
+                io.line(format!("Model ready: {}", folder.display()))?;
+                build_index(io, &store, false)
+            }
+            IndexAction::Build { full } => build_index(io, &store, full),
+            IndexAction::Status => index_status(io, &store),
+        },
+        Command::Convert { file, name, force } => {
+            io.line(convert(&store, &file, name.as_deref(), force)?)
+        }
     }
 }
 

@@ -1,0 +1,255 @@
+# Tuning set: used to choose ranking weights and label thresholds.
+# Format: "= kind | tags | title", then the text ("||" separates context from decision),
+# then questions: "p:" reworded, "r:" rare word, "x:" exact (id or title).
+# "n:" lines are questions this collection cannot answer.
+
+= knowledge | postgres | Autovacuum stalls on the events table
+The events table grows by 40 million rows a day and autovacuum never catches up with default settings. Lowering autovacuum_vacuum_scale_factor to 0.01 for that table keeps bloat under 10 percent.
+p: why does our biggest table keep taking more disk space than it should?
+r: autovacuum_vacuum_scale_factor
+
+= decision | auth | Store sessions in signed cookies
+Redis was a single point of failure for logins. || Keep the session in an encrypted, signed cookie of at most 4 KB. Logging out everywhere is done by rotating a per-user key.
+p: where do we keep the state of a logged-in user?
+x: title
+
+= task | mobile | Fix crash when rotating the tablet
+On Android tablets the photo editor crashes if the screen is rotated while a filter is being applied. The bitmap is recycled too early.
+p: app closes by itself when I turn the device sideways
+r: bitmap recycled
+
+= idea | pricing | Discount for nonprofits
+Offer charities and public schools 40 percent off the yearly plan after a simple e-mail check of their registration.
+p: чи можемо зробити дешевше для благодійних організацій?
+
+= knowledge | garden | Tomatoes need calcium against blossom end rot
+Black sunken spots on the bottom of tomatoes come from irregular watering and a lack of calcium. Deep watering twice a week and crushed eggshells solved it last summer.
+p: dark patches appear underneath my vegetables, what helps?
+r: eggshells
+
+= decision | office | No meetings on Wednesdays
+People complained that they never have a long quiet block. || Wednesday is meeting-free for the whole company; only production incidents are an exception.
+p: which day is reserved for uninterrupted work?
+x: id
+
+= task | travel | Renew passport before the Japan trip
+The passport expires in May and Japan requires it to be valid for the whole stay. Book the appointment at the service centre and take two photos.
+p: what documents must I sort out before flying to Tokyo?
+
+= knowledge | networking | MTU of 1380 fixes the VPN hangs
+Large downloads through WireGuard froze because packets were fragmented by the home router. Setting the MTU to 1380 on the client fixed it.
+p: big files get stuck when I work through the secure tunnel from home
+r: WireGuard MTU
+
+= idea | onboarding | Buddy for every newcomer
+Pair each new employee with a colleague from another team for the first six weeks, with one informal lunch per week paid by the company.
+p: як допомогти новим працівникам освоїтися?
+
+= decision | billing | Charge in euros only
+Handling five currencies caused rounding disputes. || All invoices are issued in euros; the customer's bank does the conversion.
+p: can a client pay us in dollars?
+x: title
+
+= knowledge | health | Penicillin allergy of Mark
+Mark had a severe rash after amoxicillin in 2019. The allergist confirmed it: no penicillin-type antibiotics, azithromycin is fine.
+p: which medicine must never be given to Mark?
+r: azithromycin
+
+= task | docs | Rewrite the installation guide for Windows
+The guide still mentions the old MSI installer. Describe winget and the portable archive, and add screenshots of the SmartScreen warning.
+p: setup instructions for Microsoft computers are obsolete
+r: SmartScreen
+
+= knowledge | performance | Startup is slow because of font loading
+Profiling showed that 1.8 of the 2.5 seconds before the first screen are spent parsing 60 font files. Loading only the two used weights brings it to 0.9 seconds.
+p: чому програма так довго відкривається?
+
+= decision | hiring | Paid trial day instead of homework
+Candidates with families dropped out at the take-home assignment. || We replaced the assignment with one paid day of working together with the team.
+p: do applicants have to do a test project in their free time?
+
+= idea | home | Collect rainwater for the garden
+Put a 300 litre barrel under the shed gutter and connect a drip hose, so that the beds can be watered without tap water in July.
+p: a way to lower the summer water bill
+r: gutter barrel
+
+= task | security | Rotate the leaked deploy key
+A deploy key was committed to the public examples repository. Revoke it, create a new one and scan the history with gitleaks.
+p: a secret ended up on the internet, what has to be done?
+r: gitleaks
+
+= knowledge | cooking | Sourdough starter ratio in a cold kitchen
+Below 19 degrees the starter needs a 1:2:2 feeding and about ten hours to double. With 1:5:5 it never rises before the morning.
+p: my bread culture does not grow overnight in winter
+
+= decision | api | Cursor pagination for all list endpoints
+Offset pagination skipped records when new ones were inserted. || Every list endpoint returns an opaque next cursor; page numbers are not supported.
+p: how does a client fetch the following portion of results?
+x: id
+
+= knowledge | sales | Hospitals buy in the last quarter
+Four of our five hospital contracts were signed between October and December, because budgets that are not spent expire at the end of the year.
+p: when is the best moment to approach clinics?
+
+= task | car | Replace the timing belt of the van
+The van has reached 178,000 km and the manufacturer requires a new timing belt and water pump at 180,000 km.
+p: urgent maintenance for our delivery vehicle
+r: water pump 180,000
+
+= idea | analytics | Weekly digest of unused features
+Send product managers a Monday e-mail listing features that fewer than one percent of users opened, to find candidates for removal.
+p: how do we learn what nobody needs in the product?
+
+= knowledge | printing | PETG sticks too well to smooth plates
+Printing PETG directly on smooth PEI tore chips out of the plate. A thin layer of glue stick works as a release agent.
+p: the 3D printer's bed gets damaged when I take the part off
+r: PEI glue stick
+
+= decision | support | Answer within one working day
+Customers mostly complained about silence, not about slow fixes. || Every ticket gets a human reply within one working day, even if there is no solution yet.
+p: how fast do we promise to react to complaints?
+
+= task | music | Restring the cello before the concert
+The A string is fraying. Buy a set of Larsen strings and let them settle for a week before the spring concert.
+p: instrument needs preparation for the performance
+r: Larsen
+
+= idea | testing | Record real traffic for load tests
+Capture an anonymised hour of production requests and replay it at five times the speed instead of writing artificial scenarios.
+p: how to check that the servers survive many visitors realistically?
+
+= knowledge | postgres | Індекс GIN прискорив пошук за тегами
+Запит за масивом тегів виконувався чотири секунди. Після створення індексу GIN на полі tags він займає 30 мілісекунд, але вставка сповільнилася на 15 відсотків.
+p: що зробили, щоб вибірка по мітках працювала швидше?
+r: індекс GIN
+
+= decision | hosting | Переїзд серверів до Франкфурта
+Клієнти з Польщі та України скаржилися на затримку 180 мілісекунд. || Основний дата-центр переноситься з Вірджинії до Франкфурта, резервні копії лишаються у Вірджинії.
+p: in which city are our machines located now?
+x: title
+
+= task | cat | Записати кота на стерилізацію
+Ветеринарка радить зробити операцію до шести місяців. Зателефонувати в клініку на Франка і не годувати кота за дванадцять годин до процедури.
+p: коли везти тварину до лікаря і як підготувати?
+r: стерилізація
+
+= idea | mobile | Темна тема за розкладом
+Перемикати оформлення застосунку на темне після заходу сонця автоматично, без окремого налаштування в системі.
+p: щоб увечері екран не сліпив очі
+
+= knowledge | kitchen | Чавунну сковорідку не можна мити милом
+Мийний засіб змиває захисний шар олії. Треба протерти сіллю, сполоснути гарячою водою, висушити на вогні та змастити лляною олією.
+p: як правильно доглядати за важким посудом для смаження?
+r: лляна олія
+
+= decision | process | Реліз лише у вівторок
+Після п'ятничних випусків команда двічі працювала у вихідні. || Нові версії виходять щовівторка до обіду, а термінові виправлення дозволяє черговий інженер.
+p: в який день тижня ми викочуємо оновлення?
+x: id
+
+= task | finance | Подати декларацію єдиного податку
+До дев'ятого числа треба подати квартальну звітність ФОП третьої групи та сплатити ЄСВ. Сума доходу є в таблиці бухгалтерки.
+p: які папери здати податковій цього кварталу?
+r: ЄСВ
+
+= knowledge | audio | Мікрофон шумить через USB-хаб
+Гул у записі подкасту зникає, якщо під'єднати звукову карту напряму до ноутбука, а не через хаб із зарядкою.
+p: звідки беруться сторонні звуки під час запису?
+
+= idea | education | Гурток робототехніки для школярів
+Щосуботи проводити в офісі двогодинні заняття для дітей працівників: збирати роботів з Arduino і показувати, чим ми займаємося.
+p: чим зайняти дітей колег у вихідний?
+r: Arduino гурток
+
+= decision | design | Відмовляємося від каруселі на головній
+Теплова карта показала, що далі першого слайда доходять два відсотки відвідувачів. || Замість каруселі головна сторінка показує одну статичну пропозицію.
+p: чому на сайті більше немає банерів, які гортаються?
+
+= task | infrastructure | Налаштувати оповіщення про заповнення диска
+Минулого тижня журнал заповнив диск і база зупинилася. Потрібне сповіщення в Telegram, коли вільного місця менше ніж 15 відсотків.
+p: як дізнатися наперед, що на сервері закінчується пам'ять для файлів?
+
+= knowledge | language | Наголос у слові «одинадцять»
+Правильно одина́дцять, наголос на «а». Диктор помилився у навчальному відео, його треба перезаписати.
+p: як вимовляти назву числа 11?
+
+= idea | sport | Командний забіг на десять кілометрів
+Взяти участь у весняному благодійному марафоні: компанія платить внески, а бігунам шиють футболки з логотипом.
+p: спортивна подія, де ми могли б разом підтримати добру справу
+
+= decision | food | Обіди замовляємо в «Борщовій»
+Половина команди не їсть м'яса, і попередній постачальник не мав вибору. || Щодня замовляємо в «Борщовій», бо там є три вегетаріанські страви.
+p: хто годує нас удень?
+x: id
+r: Борщова
+
+= task | legal | Оновити політику приватності
+Юристка просить додати розділ про передачу даних аналітичному сервісу та строк зберігання 24 місяці.
+p: що змінити в документі про персональні дані?
+
+= knowledge | battery | Акумулятори LiFePO4 не заряджати на морозі
+Заряджання за температури нижче нуля незворотно псує комірки LiFePO4. У гаражі потрібен підігрів або контролер, який чекає на плюс.
+p: чи можна взимку поповнювати енергію в холодному приміщенні?
+r: LiFePO4
+
+= idea | community | Щомісячний ремонтний вечір
+Раз на місяць відкривати майстерню, щоб сусіди приносили зламані лампи, праски та велосипеди й лагодили їх разом.
+p: як допомогти мешканцям району не викидати поламані речі?
+
+= decision | backend | Черга повідомлень на RabbitMQ
+Черга в базі даних блокувала звичайні запити. || Фонові завдання переносимо в RabbitMQ, бо команда вже вміє його обслуговувати. Kafka для наших обсягів завелика.
+p: how are background jobs passed between services?
+r: RabbitMQ Kafka
+
+= knowledge | plants | Фікус скидає листя від протягу
+Після переставлення до балконних дверей фікус утратив третину листя. На старому місці без протягу він відновився за місяць.
+p: вазон хворіє, облітає — в чому причина?
+
+= task | events | Забронювати зал для конференції
+Потрібен зал на 120 людей у другій половині вересня з проєктором і синхронним перекладом. Порівняти три пропозиції.
+p: де провести великий осінній захід?
+x: title
+
+= knowledge | crm | Дублікати клієнтів виникають через імпорт
+Імпорт із таблиць не порівнює номери телефонів у різному форматі, тому один покупець записується двічі. Допомагає нормалізація до +380.
+p: чому та сама людина є в базі кілька разів?
+
+= idea | energy | Сонячні панелі на даху складу
+Дах складу має 400 квадратних метрів без тіні. Станція на 60 кіловатів окупиться приблизно за шість років.
+p: how could the company generate its own electricity?
+x: title
+r: кіловат склад
+
+= decision | quality | Дві перевірки для змін у платежах
+Одна непомічена помилка подвоїла списання з карток. || Кожну зміну в модулі платежів мають схвалити двоє, один з них — з команди фінансів.
+p: скільки людей мають переглянути код, що стосується грошей?
+
+= task | archive | Оцифрувати бабусині листи
+Відсканувати листи 1960-х років з роздільністю 600 dpi, підписати дати та розкласти по роках у сімейному архіві.
+p: зберегти старі родинні папери в комп'ютері
+r: 600 dpi
+
+= knowledge | bike | Тиск у шинах для ґрунтової дороги
+На ґрунті зручніше їхати з тиском 2,5 бара замість 4: велосипед менше трясе, а прокол за літо стався лише один.
+p: як накачати колеса, щоб не підкидало на бездоріжжі?
+
+n: what is the wifi password for guests?
+n: how do we handle refunds for cancelled orders?
+n: which GraphQL client library did we pick?
+n: when is Anna's birthday?
+n: what paint colour did we choose for the bedroom?
+n: how many vacation days do employees get?
+n: Kubernetes ingress timeout settings
+n: who won the chess tournament?
+n: what is the best recipe for pancakes?
+n: how to export data to Salesforce?
+n: який пароль від домофона?
+n: коли приходить сантехнік?
+n: яку страхову компанію ми вибрали?
+n: як налаштувати принтер на другому поверсі?
+n: скільки коштує оренда складу у Львові?
+n: які книжки порадили на літо?
+n: чому не працює ліфт?
+n: хто відповідає за новорічну вечірку?
+n: який фреймворк обрали для інтерфейсу?
+n: розклад потягів до Одеси

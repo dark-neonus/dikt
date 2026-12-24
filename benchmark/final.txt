@@ -1,0 +1,503 @@
+# Final set: run once, after the ranking is frozen. Never used for tuning.
+# Same format as tuning.txt. The items and questions are different.
+
+= knowledge | caching | Stale prices came from the CDN edge
+Customers saw yesterday's prices because the edge cache kept product pages for 24 hours. Purging by surrogate key right after a price update solved it.
+p: чому покупці бачили застарілі ціни?
+r: surrogate key
+
+= decision | storage | Attachments go to object storage
+The database backup had grown to 900 GB because of uploaded files. || Uploaded files are stored in an S3 bucket and the database keeps only their address.
+p: where do documents sent by users end up?
+x: title
+
+= task | accessibility | Add captions to the training videos
+Two deaf colleagues cannot follow the safety course. Export the audio, generate subtitles with Whisper and correct them by hand.
+p: make our lessons usable for people who cannot hear
+r: Whisper
+
+= idea | loyalty | Free month for referrals
+Give both the existing customer and the friend they bring one month without payment, at most three times a year.
+p: reward people who recommend us to others
+
+= knowledge | bees | Varroa treatment only after the honey harvest
+Oxalic acid must not be used while honey supers are on the hive. Treat in late July, and once more in December when there is no brood.
+p: коли можна лікувати вулики від кліщів?
+r: oxalic acid
+
+= decision | remote | Two office days per month
+New colleagues said they knew nobody in person. || Everyone comes to the office on the first Tuesday and Wednesday of the month; the rest is up to each person.
+p: скільки разів на місяць треба бути в офісі?
+x: id
+
+= task | insurance | Report the broken window to the insurer
+The storm broke the kitchen window on Sunday. Send photos and the glazier's estimate to the insurer within seven days.
+p: get money back for the damage caused by bad weather
+r: glazier
+
+= knowledge | email | Newsletters landed in spam without DMARC
+After we published a DMARC record and aligned the DKIM domain, delivery to Gmail rose from 71 to 98 percent.
+p: why did our mailings not reach the inbox?
+r: DKIM alignment
+
+= idea | library | Shelf for swapping books
+Put a shelf next to the coffee machine where everybody can leave a book and take another one, with a small notebook for recommendations.
+p: a simple way to share novels between colleagues
+
+= decision | mobile | Drop support for Android 8
+Only 0.7 percent of users still have it, and it blocks the new camera library. || From version 6 the app requires Android 10 or newer.
+p: на яких старих телефонах застосунок більше не працює?
+x: title
+
+= knowledge | sleep | Coffee after two ruins my sleep
+A month of notes shows that I fall asleep 50 minutes later on days when I drink espresso after 14:00. Decaf has no effect.
+p: until what time may I have caffeine?
+r: decaf
+
+= task | plumbing | Descale the boiler
+The water heats slowly and the boiler rumbles, which means limescale. Drain it, remove the heating element and soak it in citric acid.
+p: hot water takes forever, what should be done?
+r: citric acid
+
+= idea | search | Let users search by photo
+Allow customers to upload a picture of a chair or lamp and show the most similar products from the catalogue.
+p: find goods without typing any words
+
+= decision | logging | Keep logs for thirty days
+Storage for logs cost more than the servers. || Application logs are deleted after 30 days; security logs are kept for one year.
+p: скільки часу зберігаються журнали системи?
+
+= knowledge | taxes | Home office deduction needs a separate room
+The tax advisor confirmed that a desk in the living room does not count. The room has to be used for work only, and the floor plan must be attached.
+p: can I write off my workspace at home?
+x: id
+
+= task | hiring | Find a data engineer
+Publish the vacancy by the end of the month. Must know Spark and Airflow, the salary range is stated openly in the ad.
+p: whom are we currently looking to employ?
+r: Airflow
+
+= knowledge | dog | Rex is afraid of fireworks
+On New Year's Eve Rex hid for six hours. A dark room, loud music and the pheromone collar bought from the vet helped noticeably.
+p: how to calm the puppy when it is noisy outside?
+r: pheromone
+
+= decision | testing | Quarantine flaky tests for a week
+Red builds were ignored because random failures were common. || A test that fails randomly is moved to quarantine at once and must be fixed or deleted within a week.
+p: what do we do with checks that sometimes pass and sometimes don't?
+
+= idea | packaging | Replace bubble wrap with shredded cardboard
+Shred old boxes in the warehouse and use them as filling. It saves plastic and about 200 euros per month.
+p: a greener way to protect goods in parcels
+r: bubble wrap
+
+= task | database | Upgrade MySQL 5.7 before support ends
+Version 5.7 no longer receives fixes. Try the upgrade to 8.4 on a copy, check the changed sorting of accented letters, then plan the downtime.
+p: our data server software is too old, plan the move to a newer one
+x: title
+
+= knowledge | photography | Long exposure needs the ND1000 filter
+For smooth water in daylight use the ND1000 filter, ISO 100 and 30 seconds. Turn image stabilisation off on the tripod.
+p: how to get silky waterfalls in pictures?
+r: ND1000
+
+= decision | license | Publish the client library under MIT
+Several companies refused to use it under the GPL. || The client library is released under the MIT licence; the server stays closed.
+p: may other firms use our code in their products?
+r: GPL
+
+= task | school | Buy a graphing calculator for Emma
+The maths teacher requires a TI-84 or a compatible model from October. Check second-hand offers first.
+p: what does my daughter need for her lessons this autumn?
+r: TI-84
+
+= idea | parking | Charge electric cars at the office
+Install two charging posts at the parking lot and let employees use them for free until noon.
+p: place where staff could fill the battery of their vehicle
+
+= knowledge | contracts | Notice period of the cleaning company is three months
+The contract with BrightClean renews automatically every January, and it can only be terminated in writing by the end of September.
+p: until when can we cancel the people who tidy the office?
+r: BrightClean
+
+= decision | design | One typeface for everything
+Five different fonts made the brand look accidental. || Inter is used in the product, on the website and in presentations.
+p: which lettering should I use in my slides?
+x: id
+
+= task | network | Replace the switch in the server room
+The 24-port switch drops packets when it gets warm. Order a fanless model with 10-gigabit uplinks and swap it on a Saturday.
+p: local connection is unreliable because of faulty hardware
+r: fanless uplinks
+
+= knowledge | baby | Leo refuses the bottle from strangers
+Leo drinks only when he is held facing outwards and the milk is at 37 degrees. The grandmother managed after warming the teat.
+p: how do I feed the infant when his parents are away?
+
+= idea | gamification | Badges for finished lessons
+Show a small badge in the profile after every tenth completed lesson, and a special one for a 30-day streak.
+p: how could we motivate learners to keep going?
+
+= decision | errors | Use RFC 9457 for error responses
+Each service invented its own error format. || All services return problem details as described in RFC 9457, with a stable type and a request ID.
+p: what should the server reply look like when something goes wrong?
+r: RFC 9457
+
+= task | taxes | Collect receipts for the accountant
+Fuel, hotel and software receipts from the second quarter are missing. Scan them and send one archive by the fifteenth.
+p: which papers is the bookkeeper still waiting for?
+
+= knowledge | wood | Oak needs pre-drilling for brass screws
+Brass screws snap in oak. Drill a pilot hole two thirds of the screw's diameter and rub the thread with beeswax.
+p: fasteners break when I join hard timber
+r: beeswax
+
+= decision | chat | Leave Slack for Mattermost
+The price per user doubled and the history was limited. || Internal chat moves to a self-hosted Mattermost server; old channels are exported read-only.
+p: у якому месенджері тепер листуються працівники?
+r: Mattermost
+
+= idea | heating | Lower the temperature at night automatically
+Smart valves could drop the office to 16 degrees between eight in the evening and six in the morning, which should cut gas use by a tenth.
+p: spend less on warmth while nobody is in the building
+
+= knowledge | memory | Image worker leaks memory in libvips
+The thumbnail worker grew to 6 GB because the libvips operation cache was never limited. Setting the cache to 100 operations keeps it under 400 MB.
+p: the process that makes previews keeps eating RAM
+r: libvips
+
+= task | wedding | Choose the band for the wedding
+Listen to three bands before March. They must play swing, bring their own sound system and cost under 1,500 euros.
+p: who will provide live music at our celebration?
+x: title
+
+= decision | deadlines | Estimate in ranges, not dates
+Promised dates were missed eight times out of ten. || Plans contain a range with 80 percent confidence, and the range is narrowed every two weeks.
+p: how do we tell clients when something will be finished?
+
+= idea | kitchen | Plan dinners for the whole week on Sunday
+Write a menu for seven days and shop only once, so that less food is thrown away.
+p: how to waste fewer groceries
+
+= knowledge | gps | Trackers drift between tall buildings
+In the city centre the couriers' positions jump by up to 80 metres. Snapping the points to roads and ignoring fixes with an HDOP above 5 makes the route usable.
+p: the delivery map shows drivers in the wrong place
+r: HDOP
+
+= decision | backups | Test restoring every quarter
+In March we discovered that the backup was empty. || Once a quarter an engineer restores the latest copy to a separate server and records how long it took.
+p: як ми перевіряємо, що резервні копії справді працюють?
+x: id
+
+= task | bathroom | Reseal the shower
+Black mould appeared in the corner of the shower. Cut out the old silicone, dry for a day and apply a sanitary sealant.
+p: get rid of dark spots where the tiles meet
+
+= knowledge | conversion | Shorter form doubled sign-ups
+Removing the phone number and company size fields raised registrations from 3.1 to 6.4 percent. The quality of leads did not change.
+p: завдяки чому більше людей почали реєструватися?
+
+= idea | mentoring | Lunch talks by employees
+Every second Thursday someone presents a hobby or a tool they like for twenty minutes, while the company pays for pizza.
+p: informal sessions to learn from each other
+
+= decision | css | Remove Bootstrap from the admin panel
+Overriding its styles took longer than writing our own. || The admin panel uses our own small component set; Bootstrap is deleted.
+p: what are the interface elements of the internal tool built with?
+r: Bootstrap
+
+= task | visa | Extend Olena's residence permit
+The permit expires on 12 February. Collect the employment certificate, the rental agreement and proof of health insurance.
+p: which papers are needed so that a colleague can stay in the country?
+
+= knowledge | running | Knee pain came from worn-out shoes
+The pain on the outside of the knee disappeared two weeks after I replaced shoes that had 1,100 km on them.
+p: чому боліла нога під час бігу?
+
+= decision | domains | Move all domains to one registrar
+A domain almost expired because nobody had access to the old account. || All 14 domains are kept at Gandi with automatic renewal and shared access.
+p: who manages our website addresses?
+r: Gandi
+
+= idea | maps | Offline maps for hikers
+Let people download a region in advance, because in the mountains there is no signal exactly when a map is needed most.
+p: користуватися застосунком там, де немає інтернету
+
+= task | ci | Speed up the pipeline
+The pipeline takes 38 minutes. Cache dependencies, run integration tests in four shards and skip the documentation build for code changes.
+p: automatic checks on every commit are too slow
+r: shards
+
+= knowledge | whiteboard | Permanent marker comes off with dry-erase ink
+Draw over the permanent marker with a dry-erase one and wipe both off at once. Alcohol works too but dulls the surface.
+p: somebody wrote on the office board with the wrong pen
+
+= knowledge | nginx | Помилка 413 під час завантаження відео
+Nginx за замовчуванням приймає тіло запиту до одного мегабайта. Параметр client_max_body_size 200m у секції server вирішив проблему.
+p: why can't a large file be uploaded to the site?
+r: client_max_body_size
+
+= decision | mobile | Пишемо застосунок на Flutter
+Дві окремі команди для Android та iOS дублювали роботу. || Нова версія застосунку має спільний код на Flutter, нативними лишаються тільки віджети.
+p: what is our phone app built with?
+x: title
+
+= task | dentist | Записатися на чищення зубів
+Останній огляд був у січні. Лікарка просила прийти через пів року, ще треба замінити стару пломбу зліва внизу.
+p: коли мені знову до стоматолога?
+r: пломба
+
+= idea | subscription | Пауза підписки замість скасування
+Дати клієнтам змогу призупинити оплату на строк до трьох місяців, наприклад на час відпустки, щоб вони не йшли назавжди.
+p: як утримати людей, які тимчасово не користуються сервісом?
+
+= knowledge | mushrooms | Білі гриби з'являються після теплого дощу
+За нашими записами, у лісі біля Яремче гриби є на шостий-восьмий день після зливи, якщо вночі тепліше ніж 12 градусів.
+p: коли варто йти до лісу з кошиком?
+r: Яремче
+
+= decision | support | Телефонна лінія лише до шостої вечора
+Після шостої надходило два дзвінки на тиждень. || Гаряча лінія працює з дев'ятої до вісімнадцятої, вночі відповідає лише пошта.
+p: until what time can customers call us?
+x: id
+
+= task | roof | Полагодити дах на дачі
+Після бурі зірвало два листи шиферу над верандою, під час дощу капає на підлогу. Домовитися з майстром до листопада.
+p: у заміському будинку протікає стеля
+r: шифер
+
+= knowledge | security | Фішинговий лист від імені банку
+У жовтні троє працівників отримали лист із підробленої адреси «prlvatbank». Ознака підробки — вимога ввести CVV на сайті.
+p: how do I recognise a fraudulent message?
+r: CVV
+
+= idea | museum | Аудіогід для міського музею
+Записати розповіді краєзнавця про двадцять експонатів і відкривати їх за QR-кодом біля вітрини.
+p: щоб відвідувачі могли послухати про старовинні речі самостійно
+
+= decision | payments | Підключаємо monobank Еквайринг
+Комісія попереднього провайдера зросла до 2,9 відсотка. || Оплату картками на сайті проводимо через monobank за 1,3 відсотка.
+p: через кого проходять гроші покупців?
+r: еквайринг
+
+= task | newsletter | Підготувати листівку до Дня Незалежності
+Потрібні короткий текст привітання, ілюстрація та знижка 24 відсотки, яка діє один день. Розсилка о восьмій ранку.
+p: святкова розсилка для клієнтів у серпні
+x: title
+
+= knowledge | coffee | Помел для еспресо в новій кавомашині
+Найкращий смак виходить на поділці 7: 18 грамів кави, 36 грамів напою за 28 секунд. На дрібнішому помелі напій гіркне.
+p: як налаштувати апарат, щоб ранковий напій не був гірким?
+r: помел 18 грамів
+
+= idea | neighbors | Спільна пральня в підвалі
+Поставити дві машини в порожньому приміщенні підвалу й бронювати час через чат будинку, щоб звільнити місце у квартирах.
+p: де мешканці могли б разом прати одяг?
+
+= decision | naming | Назви сервісів — українські річки
+Абревіатури на кшталт PMS ніхто не розумів. || Нові внутрішні сервіси називаємо на честь річок: Дністер, Псел, Рось.
+p: how do we name new internal systems?
+r: Псел
+
+= task | wheels | Поміняти гуму на зимову
+Прогноз обіцяє мороз із середини листопада. Записатися на шиномонтаж і перевірити глибину протектора, має бути понад 4 міліметри.
+p: підготувати авто до холодів
+r: протектор
+
+= knowledge | database | Повільний звіт через відсутність статистики
+Планувальник обирав повний перегляд таблиці замовлень. Після команди ANALYZE місячний звіт формується за 6 секунд замість 14 хвилин.
+p: why did the monthly report take so long?
+r: ANALYZE
+
+= idea | clothes | Прокат карнавальних костюмів
+Костюми з дитячих свят лежать без діла одинадцять місяців на рік. Можна здавати їх батькам за невелику оплату.
+p: як заробити на вбранні, яке одягали один раз?
+
+= decision | education | Компанія оплачує курси англійської
+Клієнти зі Швеції та Канади просять зустрічі без перекладача. || Оплачуємо 80 відсотків вартості курсів, якщо працівник відвідав більшість занять.
+p: чи допоможуть мені з вивченням іноземної мови?
+x: id
+
+= task | wifi | Посилити сигнал у переговорній
+У великій переговорній відеозв'язок обривається. Поставити другу точку доступу під стелею й розвести канали 36 та 100.
+p: під час онлайн-зустрічей у нас зникає інтернет
+
+= knowledge | allergies | Софійка не переносить арахіс
+Навіть сліди арахісу викликають набряк. У рюкзаку завжди лежить автоін'єктор з адреналіном, вихователька знає, як ним користуватися.
+p: what food is dangerous for the girl?
+r: автоін'єктор
+
+= idea | reviews | Просити відгук через тиждень після покупки
+Зараз ми питаємо про враження одразу після оплати, коли людина ще не тримала товар. Краще надсилати запит на сьомий день після доставки.
+p: коли найкраще цікавитися думкою покупця?
+
+= decision | vacation | Відпустку погоджуємо за три тижні
+Влітку двічі нікому було чергувати. || Заявку на відпустку подаємо щонайменше за три тижні, а перетини перевіряє керівник групи.
+p: наскільки завчасно треба попередити, що я хочу відпочити?
+
+= task | certificate | Поновити сертифікат підпису для macOS
+Без чинного сертифіката Apple Developer ID застосунок не запускається на нових комп'ютерах. Строк спливає 3 березня.
+p: щоб програма й далі відкривалася на маках
+r: Developer ID
+
+= knowledge | borscht | Буряк лишається червоним завдяки оцту
+Якщо додати ложку оцту під час тушкування буряка, борщ не блідне. Томатну пасту класти наприкінці.
+p: як зберегти яскравий колір супу?
+
+= idea | volunteers | День волонтерства раз на квартал
+Чотири рази на рік цілою командою допомагати притулку для тварин або плести сітки замість звичайного робочого дня.
+p: як колектив може бути корисним для громади?
+r: плести сітки
+
+= decision | versions | Семантичне версіонування для бібліотек
+Оновлення кілька разів ламали чужі проєкти без попередження. || Несумісні зміни випускаємо тільки зі збільшенням першого числа версії.
+p: як показати користувачам, що оновлення може щось зламати?
+x: title
+
+= task | elevator | Замовити огляд вантажного ліфта
+Ліфт на складі скрипить і зупиняється між поверхами. За законом техогляд потрібен щороку, попередній був торік у березні.
+p: підйомник для товарів застрягає
+
+= knowledge | piano | Піаніно розладнується від сухого повітря
+Взимку вологість падає до 25 відсотків, і стрій пливе на чверть тону. Зі зволожувачем вистачає одного настроювання на рік.
+p: інструмент фальшивить у холодну пору
+r: зволожувач
+
+= idea | dashboards | Екран з показниками в коридорі
+Повісити телевізор, на якому видно продажі, кількість звернень і стан серверів, щоб усі бачили спільну картину.
+p: як зробити стан справ помітним для кожного в офісі?
+
+= decision | travel | Відрядження до 600 кілометрів — потягом
+Короткі перельоти разом із дорогою до аеропорту забирали стільки ж часу. || На відстань до 600 кілометрів купуємо квитки на потяг, літак — лише як виняток.
+p: яким транспортом їхати на зустріч у сусіднє місто?
+
+= task | inventory | Провести інвентаризацію ноутбуків
+За списком у нас 64 ноутбуки, а знайшли лише 57. Наклеїти QR-мітки та записати, хто яким користується.
+p: з'ясувати, куди поділася частина техніки
+r: інвентаризація
+
+= knowledge | rust | Довга збірка через зневаджувальні символи
+Повна збірка проєкту на Rust тривала одинадцять хвилин. Параметр debug = "line-tables-only" та лінкер mold скоротили її до чотирьох.
+p: як пришвидшити компіляцію?
+r: mold
+
+= idea | podcast | Подкаст про помилки
+Запрошувати засновників, які розповідають не про успіх, а про провали. Випуск на пів години раз на два тижні.
+p: аудіопередача, де підприємці діляться невдачами
+x: id
+
+= decision | kids | Планшет дітям лише у вихідні
+Після екрана вони довго не могли заснути. || У будні планшета немає, у суботу та неділю — по дві години на день.
+p: скільки часу малюкам можна гратися на пристрої?
+
+= task | translation | Перекласти інтерфейс польською
+Польські партнери готові продавати продукт після локалізації. Потрібно перекласти 1400 рядків і перевірити відмінювання числівників.
+p: що зробити, щоб вийти на ринок сусідньої країни?
+r: числівники
+
+= knowledge | delivery | Кур'єри запізнюються через неточні адреси
+Кожна п'ята затримка виникла через відсутній номер під'їзду. Обов'язкове поле «під'їзд» зменшило їх удвічі.
+p: з якої причини посилки приходять невчасно?
+
+= idea | plants | Мікрозелень на підвіконні
+Вирощувати горох і редис на лляних килимках: урожай готовий за десять днів і не потребує ґрунту.
+p: свіжі вітаміни взимку, вирощені власноруч у квартирі
+r: редис
+
+= decision | monitoring | Переходимо з Zabbix на Prometheus
+Шаблони доводилося правити вручну для кожного контейнера. || Метрики збирає Prometheus, графіки будуємо у Grafana, Zabbix вимикаємо в червні.
+p: what do we use to watch the health of our servers?
+r: Zabbix
+
+= task | cellar | Утеплити погріб до зими
+Торік картопля підмерзла. Обшити двері пінопластом, закрити вентиляцію сіткою та повісити термометр.
+p: як не втратити запаси овочів у морози?
+
+= knowledge | meetings | Зустрічі без порядку денного тривають удвічі довше
+За два місяці виміряли 85 нарад: з порядком денним середня тривалість 26 хвилин, без нього — 54.
+p: how can we make our discussions shorter?
+
+= idea | bicycles | Службові велосипеди для коротких поїздок
+Купити чотири міські велосипеди, щоб їздити між офісом і складом замість таксі.
+p: дешевше пересуватися між нашими будівлями
+
+= decision | architecture | Моноліт залишаємо, мікросервісів не буде
+Команда з семи людей не впорається з десятком окремих сервісів. || Продукт лишається одним застосунком з чіткими модулями; повертаємося до питання, коли нас буде понад двадцять.
+p: чи будемо ділити систему на маленькі незалежні частини?
+
+= task | eyes | Перевірити зір і замовити окуляри
+Увечері болять очі та двоїться текст. Записатися до офтальмолога, старий рецепт був мінус півтора.
+p: важко читати з екрана, до кого звернутися?
+r: офтальмолог
+
+= knowledge | firewall | Порт 25 заблокований у хостингу
+Лист не відправлявся, бо провайдер закриває порт 25 для нових серверів. Пошту треба надсилати через 587 з авторизацією.
+p: чому сервер не може відіслати електронну пошту?
+
+= idea | archive | Карта історичних світлин міста
+Прив'язати старі фотографії до місць на карті, щоб перехожі бачили, яким був будинок сто років тому.
+p: показати, як вулиці виглядали в минулому
+
+= decision | recruiting | Премія за рекомендацію фахівця
+Знайомі працівників лишаються в компанії вдвічі довше. || Виплачуємо 800 євро тому, хто порекомендував людину, після її випробувального строку.
+p: чи отримаю я щось, якщо приведу друга на роботу до нас?
+x: title
+
+= task | stove | Почистити димар перед опалювальним сезоном
+Сажі назбиралося на три сантиметри, минулого разу дим ішов у кімнату. Викликати сажотруса у вересні.
+p: піч димить у хату
+r: сажотрус
+
+= knowledge | excel | Дати в Excel плутаються через американський формат
+Файл від партнерів записує місяць першим, тому 03.04 читається як четверте березня. Допомагає імпорт з явним форматом ISO 8601.
+p: чому числа й місяці в таблиці помінялися місцями?
+r: ISO 8601
+
+= idea | feedback | Анонімна скринька пропозицій
+Відкрити форму без імен, відповіді з якої раз на місяць читає вся команда вголос.
+p: як дізнатися, що колег насправді турбує?
+
+= decision | encryption | Шифруємо диски всіх ноутбуків
+У лютому в потязі вкрали ноутбук із договорами. || На кожному робочому комп'ютері вмикаємо повне шифрування диска, ключі відновлення зберігає адміністратор.
+p: how is data protected if a device gets stolen?
+
+n: what is our Slack channel for incidents?
+n: how much does the enterprise plan cost?
+n: where is the fire extinguisher?
+n: which hotel did we book in Lisbon?
+n: how to reset two-factor authentication?
+n: what is the dress code for the gala?
+n: who maintains the Terraform modules?
+n: when was the company founded?
+n: which vaccine does the hamster need?
+n: what colour should the logo background be?
+n: how to configure Elasticsearch shards for replicas in Kibana?
+n: what is the return policy for shoes?
+n: how do I water the cactus?
+n: which bank gave us the mortgage?
+n: what size are the T-shirts for the interns?
+n: how to connect the projector to a Mac?
+n: when does the swimming pool open?
+n: which consultant audited our carbon footprint?
+n: what does the clause about non-compete say?
+n: how to import contacts into Outlook?
+n: який розмір взуття в Максима?
+n: коли закінчується гарантія на холодильник?
+n: як приготувати суші?
+n: хто переміг на виборах старости?
+n: де лежать ключі від поштової скриньки?
+n: які документи потрібні для розлучення?
+n: скільки калорій у вареннику?
+n: яка температура плавлення свинцю?
+n: чи можна брати собаку в літак?
+n: коли відкриється нова станція метро?
+n: як вивести пляму від вина?
+n: номер рахунку для пожертв
+n: хто автор логотипа?
+n: як підключити смарттелевізор до колонок?
+n: які санкції діють проти постачальника?
+n: де купити квитки на балет?
+n: як назвати кошеня?
+n: чому посивіло волосся?
+n: скільки триває ремонт моста?
+n: який тариф на воду?

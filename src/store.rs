@@ -1,11 +1,11 @@
 //! Item parsing, validation, ID allocation, lifecycle rules and transactional writes.
 
-use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use chrono::{DateTime, Local, NaiveDate};
 use indexmap::IndexMap;
@@ -38,6 +38,8 @@ const COMMON: [&str; 9] = [
     "updated",
     "links",
 ];
+/// Statuses of records kept only as history.
+pub const INACTIVE: [&str; 4] = ["superseded", "rejected", "outdated", "dropped"];
 /// Optional on read (items written before authorship existed have none); set on creation.
 const OPTIONAL: [&str; 1] = ["author"];
 const LINK_KINDS: [&str; 5] = ["jira", "mr", "commits", "confluence", "items"];
@@ -58,6 +60,18 @@ pub fn directory(kind: &str) -> &'static str {
         "decision" => "decisions",
         _ => unreachable!("unknown kind {kind}"),
     }
+}
+
+/// Every metadata field an item of some kind can have.
+pub fn is_field(name: &str) -> bool {
+    COMMON.contains(&name)
+        || OPTIONAL.contains(&name)
+        || KINDS
+            .iter()
+            .any(|(kind, _)| defaults(kind).contains_key(name))
+        || name
+            .strip_prefix("links.")
+            .is_some_and(|kind| LINK_KINDS.contains(&kind))
 }
 
 pub fn section_names(kind: &str) -> &'static [&'static str] {
@@ -268,23 +282,39 @@ fn strings(value: Option<&Value>) -> Vec<String> {
 }
 
 pub fn parse_item(path: &Path) -> Result<Item> {
-    static FRONTMATTER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?s)\A---\r?\n(.*?)\r?\n---\r?\n(.*)\z").unwrap());
     let name = file_name(path);
     let bytes = fs::read(path).map_err(|error| Error(format!("{name}: {error}")))?;
     let text = String::from_utf8(bytes).map_err(|_| Error(format!("{name}: not valid UTF-8")))?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let mut item = parse_item_text(&text).map_err(|error| Error(format!("{name}: {error}")))?;
+    item.path = Some(path.to_path_buf());
+    Ok(item)
+}
+
+pub fn parse_item_text(text: &str) -> Result<Item> {
+    static FRONTMATTER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?s)\A---\r?\n(.*?)\r?\n---\r?\n(.*)\z").unwrap());
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let Some(captures) = FRONTMATTER.captures(text) else {
-        bail!("{name}: expected YAML frontmatter");
+        bail!("expected YAML frontmatter");
     };
     let Value::Object(metadata) = yaml::load(&captures[1])? else {
-        bail!("{name}: metadata must be a mapping");
+        bail!("metadata must be a mapping");
     };
     Ok(Item {
         metadata,
         body: captures[2].trim_start_matches('\n').to_string(),
-        path: Some(path.to_path_buf()),
+        path: None,
     })
+}
+
+/// An item belongs in its kind's folder, in a file named after its ID. `path` is relative to
+/// the collection and `/`-separated.
+pub fn check_placement(item: &Item, path: &str) -> Result<()> {
+    let expected = format!("{}/{}-", directory(item.kind()), item.id());
+    if !path.starts_with(&expected) {
+        bail!("Wrong folder or filename for {}", item.id());
+    }
+    Ok(())
 }
 
 fn file_name(path: &Path) -> String {
@@ -367,8 +397,9 @@ pub struct Store {
     pub root: PathBuf,
     /// Recorded as `author` on items created through this store (see [`default_author`]).
     pub author: Option<String>,
-    fail_write: Cell<Option<usize>>,
-    write_count: Cell<usize>,
+    /// Test hook: which write to fail (0 = none), and how many happened so far.
+    fail_write: AtomicUsize,
+    write_count: AtomicUsize,
 }
 
 impl Store {
@@ -378,8 +409,8 @@ impl Store {
         Ok(Store {
             root,
             author: None,
-            fail_write: Cell::new(None),
-            write_count: Cell::new(0),
+            fail_write: AtomicUsize::new(0),
+            write_count: AtomicUsize::new(0),
         })
     }
 
@@ -391,14 +422,13 @@ impl Store {
     /// Test hook: make the n-th subsequent file write of a commit fail.
     #[doc(hidden)]
     pub fn fail_nth_write(&self, n: usize) {
-        self.write_count.set(0);
-        self.fail_write.set(Some(n));
+        self.write_count.store(0, Ordering::Relaxed);
+        self.fail_write.store(n, Ordering::Relaxed);
     }
 
     fn write(&self, path: &Path, text: &str) -> Result<()> {
-        let count = self.write_count.get() + 1;
-        self.write_count.set(count);
-        if self.fail_write.get() == Some(count) {
+        let count = self.write_count.fetch_add(1, Ordering::Relaxed) + 1;
+        if self.fail_write.load(Ordering::Relaxed) == count {
             bail!("Simulated disk failure");
         }
         atomic_write(path, text)
@@ -500,11 +530,7 @@ impl Store {
                     }
                     let item = parse_item(&path)?;
                     self.validate_item(&item, &tags)?;
-                    if item.kind() != kind
-                        || !file_name(&path).starts_with(&format!("{}-", item.id()))
-                    {
-                        bail!("Wrong folder or filename for {}", item.id());
-                    }
+                    check_placement(&item, &format!("{folder}/{}", file_name(&path)))?;
                     if result.contains_key(item.id()) || duplicate_ids.contains(item.id()) {
                         result.shift_remove(item.id());
                         duplicate_ids.insert(item.id().to_string());
@@ -1105,12 +1131,18 @@ pub fn created_micros(item: &Item) -> i64 {
 }
 
 pub fn references(item: &Item) -> Vec<String> {
-    let mut result = item.links("items");
-    result.extend(item.list("based_on"));
-    result.extend(item.list("supersedes"));
+    metadata_references(&item.metadata)
+}
+
+pub fn metadata_references(metadata: &Map<String, Value>) -> Vec<String> {
+    let mut result = strings(metadata.get("links").and_then(|links| links.get("items")));
+    result.extend(strings(metadata.get("based_on")));
+    result.extend(strings(metadata.get("supersedes")));
     for field in ["promoted_to", "superseded_by"] {
-        if !item.str(field).is_empty() {
-            result.push(item.str(field).to_string());
+        if let Some(id) = metadata.get(field).and_then(Value::as_str)
+            && !id.is_empty()
+        {
+            result.push(id.to_string());
         }
     }
     result

@@ -4,12 +4,12 @@ use serde_json::{Map, Value, json};
 
 use crate::bail;
 use crate::error::Result;
-use crate::index::{Chunk, Corpus, Document, Index, Part};
-use crate::model::Model;
+use crate::index::{Chunk, Corpus, Document, Index, Part, Vectors};
+use crate::model::{DIMENSIONS, Model};
 use crate::settings::Settings;
 use crate::setup;
 use crate::store::{INACTIVE, Store, is_field};
-use crate::text::{fragments, is_common, term, words};
+use crate::text::{fragments, is_common, is_cyrillic, term, words};
 
 /// Chunks embedded during a search; more than this is left to `dikt index build`.
 const INLINE: usize = 8;
@@ -21,42 +21,61 @@ const FORM: f32 = 0.6;
 /// Records kept as history count for less than current ones.
 const INACTIVE_FACTOR: f32 = 0.6;
 
+/// Fewest results shown when there are candidates, even if they are only weak matches.
+const AT_LEAST: usize = 5;
+
 /// Turn ranking signals into one score: the estimated chance that a result is relevant.
-/// Fitted on the tuning questions (see docs/BENCHMARK.md).
+/// Fitted on the tuning questions by `examples/benchmark.rs --fit`.
 #[derive(Debug, Clone, Copy)]
 pub struct Weights {
     pub bias: f32,
     pub keyword: f32,
     pub meaning: f32,
-    pub contrast: f32,
-    /// Lowest scores for `strong`, `related` and `weak`; below that there is no match.
-    pub labels: [f32; 3],
+    /// Lowest scores for `strong` and `related`; anything below is `weak`.
+    pub labels: [f32; 2],
 }
 
 pub const HYBRID: Weights = Weights {
-    bias: 0.0,
-    keyword: 1.0,
-    meaning: 1.0,
-    contrast: 1.0,
-    labels: [0.7, 0.4, 0.2],
+    bias: -28.06,
+    keyword: 10.77,
+    meaning: 44.46,
+    labels: [0.6, 0.2],
 };
 pub const KEYWORD: Weights = Weights {
-    bias: 0.0,
-    keyword: 1.0,
+    bias: -4.74,
+    keyword: 25.65,
     meaning: 0.0,
-    contrast: 0.0,
-    labels: [0.7, 0.4, 0.2],
+    labels: [0.6, 0.2],
 };
+
+/// Average embeddings of typical questions and passages, each for other scripts and Cyrillic.
+///
+/// All embeddings of this model point in a similar direction, and texts in one language are
+/// closer to each other than their meaning justifies. Subtracting half of the average makes
+/// similarities comparable. Written by `examples/benchmark.rs --fit`.
+static CENTRES: &[u8; 4 * DIMENSIONS * 4] = include_bytes!("centres.bin");
+const CENTRE_SHARE: f32 = 0.5;
+/// Weight of the typical passage average against the collection's own, in passages.
+const CENTRE_PRIOR: f32 = 20.0;
+
+fn centre(place: usize) -> Vec<f32> {
+    CENTRES[place * DIMENSIONS * 4..][..DIMENSIONS * 4]
+        .chunks_exact(4)
+        .map(|bytes| f32::from_le_bytes(bytes.try_into().expect("4 bytes")))
+        .collect()
+}
+
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
 
 /// Signals for the best chunk of a document.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Signals {
     /// BM25 divided by its maximum for the query: 0 to 1.
     pub keyword: f32,
-    /// Cosine similarity, when the chunk has a vector.
+    /// Corrected cosine similarity, when the chunk has a vector.
     pub meaning: Option<f32>,
-    /// How far that similarity stands out from the collection's average.
-    pub contrast: f32,
 }
 
 impl Signals {
@@ -72,9 +91,53 @@ impl Signals {
         let weights = self.weights();
         let sum = weights.bias
             + weights.keyword * self.keyword
-            + weights.meaning * self.meaning.unwrap_or(0.0)
-            + weights.contrast * self.contrast;
+            + weights.meaning * self.meaning.unwrap_or(0.0);
         1.0 / (1.0 + (-sum).exp())
+    }
+}
+
+/// Corrected similarity between one question and the passages of one collection.
+struct Meaning {
+    query: Vec<f32>,
+    /// Per script: the part subtracted from passages, its product with the query and with itself.
+    centres: [(Vec<f32>, f32, f32); 2],
+}
+
+impl Meaning {
+    fn new(question: &str, query: &[f32], chunks: &[&Chunk], vectors: &Vectors) -> Self {
+        let own = centre(usize::from(is_cyrillic(question)));
+        let mut query: Vec<f32> = query
+            .iter()
+            .zip(own)
+            .map(|(value, centre)| value - CENTRE_SHARE * centre)
+            .collect();
+        let length = dot(&query, &query).sqrt().max(1e-6);
+        query.iter_mut().for_each(|value| *value /= length);
+        let mut sums = [2, 3].map(|place| {
+            let mut sum = centre(place);
+            sum.iter_mut().for_each(|value| *value *= CENTRE_PRIOR);
+            (sum, CENTRE_PRIOR)
+        });
+        for chunk in chunks {
+            if let Some(vector) = vectors.get(&chunk.key) {
+                let (sum, count) = &mut sums[usize::from(chunk.cyrillic)];
+                sum.iter_mut().zip(vector).for_each(|(a, b)| *a += b);
+                *count += 1.0;
+            }
+        }
+        let centres = sums.map(|(mut sum, count)| {
+            sum.iter_mut()
+                .for_each(|value| *value *= CENTRE_SHARE / count);
+            let (with_query, with_itself) = (dot(&sum, &query), dot(&sum, &sum));
+            (sum, with_query, with_itself)
+        });
+        Meaning { query, centres }
+    }
+
+    fn of(&self, chunk: &Chunk, vector: &[f32]) -> f32 {
+        let (centre, with_query, with_itself) = &self.centres[usize::from(chunk.cyrillic)];
+        let length = dot(vector, vector) - 2.0 * dot(vector, centre) + with_itself;
+        (dot(vector, &self.query) - with_query) / length.max(1e-6).sqrt()
     }
 }
 
@@ -240,8 +303,10 @@ impl Hit {
 
 pub struct Outcome {
     pub hits: Vec<Hit>,
-    /// Matches found, including those beyond the limit.
+    /// Results found, including those beyond the limit.
     pub total: usize,
+    /// At least one result is better than `weak`.
+    pub good_match: bool,
     pub semantic: bool,
     pub warnings: Vec<String>,
     pub notes: Vec<String>,
@@ -256,6 +321,7 @@ struct QueryWord {
 pub struct Ranker {
     words: Vec<QueryWord>,
     exact: Vec<String>,
+    question: String,
     query: Option<Vec<f32>>,
 }
 
@@ -282,13 +348,14 @@ impl Ranker {
                 })
                 .collect(),
             exact,
+            question: question.trim().to_string(),
             query,
         }
     }
 
     /// The question is this document's ID or its exact title.
-    fn is_exact(&self, question: &str, document: &Document, id: &str) -> bool {
-        (!id.is_empty() && question.trim().eq_ignore_ascii_case(id))
+    fn is_exact(&self, document: &Document, id: &str) -> bool {
+        (!id.is_empty() && self.question.eq_ignore_ascii_case(id))
             || (!self.exact.is_empty() && words(&document.title) == self.exact)
     }
 
@@ -314,11 +381,15 @@ impl Ranker {
 
     /// Best signals per document, with the place of the best chunk. Statistics such as word
     /// rarity come from the whole index, so filters do not change a result's score.
-    pub fn rank(&self, index: &Index, vectors: &crate::index::Vectors) -> Vec<(Signals, usize)> {
+    pub fn rank(&self, index: &Index, vectors: &Vectors) -> Vec<(Signals, usize)> {
         use rayon::prelude::*;
         let chunks: Vec<&Chunk> = index.chunks().collect();
         let count = chunks.len().max(1) as f32;
         let average = chunks.iter().map(|chunk| chunk.length as f32).sum::<f32>() / count;
+        let meaning = self
+            .query
+            .as_ref()
+            .map(|query| Meaning::new(&self.question, query, &chunks, vectors));
         let raw: Vec<(Vec<f32>, Option<f32>)> = chunks
             .par_iter()
             .with_min_len(256)
@@ -328,10 +399,9 @@ impl Ranker {
                     .iter()
                     .map(|word| self.frequency(word, chunk))
                     .collect();
-                let meaning = self.query.as_ref().and_then(|query| {
-                    let vector = vectors.get(&chunk.key)?;
-                    Some(query.iter().zip(vector).map(|(a, b)| a * b).sum())
-                });
+                let meaning = meaning
+                    .as_ref()
+                    .and_then(|meaning| Some(meaning.of(chunk, vectors.get(&chunk.key)?)));
                 (frequencies, meaning)
             })
             .collect();
@@ -342,8 +412,6 @@ impl Ranker {
             })
             .collect();
         let maximum = rarity.iter().sum::<f32>() * (K1 + 1.0);
-        let known: Vec<f32> = raw.iter().filter_map(|(_, meaning)| *meaning).collect();
-        let mean = known.iter().sum::<f32>() / known.len().max(1) as f32;
         let mut signals = raw
             .iter()
             .zip(&chunks)
@@ -361,7 +429,6 @@ impl Ranker {
                         0.0
                     },
                     meaning: *meaning,
-                    contrast: meaning.map_or(0.0, |meaning| meaning - mean),
                 }
             });
         index
@@ -489,7 +556,7 @@ pub fn search_with(
         warnings.extend(crate::index::outdated(store, &index));
     }
 
-    let mut vectors = crate::index::Vectors::default();
+    let mut vectors = Vectors::default();
     let mut query = None;
     if !settings.search.semantic {
         notes.push("Keyword-only search: semantic search is turned off in dikt.toml.".into());
@@ -541,10 +608,11 @@ pub fn search_with(
             } else {
                 ""
             };
-            let exact = ranker.is_exact(question, document, id);
+            let exact = ranker.is_exact(document, id);
             let mut score = signals.score();
             let labels = signals.weights().labels;
-            if !exact && score < labels[2] {
+            // Without a shared word and without a vector there is nothing to go by.
+            if !exact && signals.keyword == 0.0 && signals.meaning.is_none() {
                 return None;
             }
             let metadata = document.metadata();
@@ -591,11 +659,20 @@ pub fn search_with(
     });
     let mut hits: Vec<Hit> = hits.into_iter().map(|(hit, _)| hit).collect();
     replacements_first(&mut hits);
+    let good = hits.iter().filter(|hit| hit.label != Label::Weak).count();
+    // Weak matches only fill up a short list, and are noise next to an exact match.
+    let exact = hits.iter().any(|hit| hit.label == Label::Exact);
+    let mut place = 0;
+    hits.retain(|hit| {
+        place += 1;
+        hit.label != Label::Weak || (place <= AT_LEAST && !exact)
+    });
     let total = hits.len();
     hits.truncate(limit);
     Ok(Outcome {
         hits,
         total,
+        good_match: good > 0,
         semantic,
         warnings,
         notes,

@@ -1,15 +1,19 @@
 //! Search accuracy on the question sets in `benchmark/`.
 //!
-//! cargo run --release --example benchmark -- benchmark/tuning.txt [--signals FILE] [--misses]
+//! cargo run --release --example benchmark -- benchmark/tuning.txt [--misses]
+//!
+//! To tune again (tuning questions only): `--centres src/centres.bin`, then `--fit`, then copy
+//! the printed weights to `src/search.rs`.
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
 
 use dikt::index::{Corpus, Index, Vectors};
-use dikt::search::{Filters, Ranker, search_with};
+use dikt::model::{DIMENSIONS, Model};
+use dikt::search::{Filters, Hit, Ranker, search_with};
+use dikt::setup;
 use dikt::store::Store;
-use dikt::{model::Model, setup};
+use dikt::text::is_cyrillic;
 use serde_json::json;
 
 struct Question {
@@ -17,10 +21,6 @@ struct Question {
     text: String,
     /// Position of the right item; none for questions without an answer.
     target: Option<usize>,
-}
-
-fn is_ukrainian(text: &str) -> bool {
-    text.chars().any(|c| ('\u{400}'..='\u{4ff}').contains(&c))
 }
 
 fn main() -> dikt::Result<()> {
@@ -94,16 +94,12 @@ fn main() -> dikt::Result<()> {
     index.embed(&store, &model, &mut vectors, false, &mut |_, _| {})?;
     if let Some(place) = arguments
         .iter()
-        .position(|argument| argument == "--signals")
+        .position(|argument| argument == "--centres")
     {
-        signals(
-            &arguments[place + 1],
-            &index,
-            &vectors,
-            &model,
-            &questions,
-            &ids,
-        )?;
+        return centres(&arguments[place + 1], &index, &vectors, &model, &questions);
+    }
+    if arguments.iter().any(|argument| argument == "--fit") {
+        return fit(&index, &vectors, &model, &questions, &ids);
     }
 
     println!("{} items, {} questions", items.len(), questions.len());
@@ -121,30 +117,21 @@ fn main() -> dikt::Result<()> {
                 ],
             );
             let rows: Vec<serde_json::Value> = serde_json::from_str(&out).unwrap_or_default();
-            rows.iter()
-                .map(|row| row["id"].as_str().unwrap().to_string())
-                .collect()
+            let id = |row: &serde_json::Value| row["id"].as_str().unwrap().to_string();
+            (rows.iter().map(id).collect(), !rows.is_empty())
         },
     );
-    let run = |question: &str, semantic: bool| -> Vec<String> {
+    let run = |question: &str, semantic: bool| -> (Vec<String>, bool) {
         fs::write(
             root.join("dikt.toml"),
             format!("[search]\nsemantic = {semantic}\n"),
         )
         .unwrap();
-        search_with(
-            &store,
-            Corpus::Items,
-            question,
-            &Filters::default(),
-            10,
-            Some(&model),
-        )
-        .unwrap()
-        .hits
-        .iter()
-        .map(|hit| hit.metadata["id"].as_str().unwrap().to_string())
-        .collect()
+        let filters = Filters::default();
+        let outcome =
+            search_with(&store, Corpus::Items, question, &filters, 10, Some(&model)).unwrap();
+        let id = |hit: &Hit| hit.metadata["id"].as_str().unwrap().to_string();
+        (outcome.hits.iter().map(id).collect(), outcome.good_match)
     };
     report("keyword", &questions, &ids, false, |question| {
         run(question, false)
@@ -161,16 +148,17 @@ fn report(
     questions: &[Question],
     ids: &[String],
     misses: bool,
-    search: impl Fn(&str) -> Vec<String>,
+    search: impl Fn(&str) -> (Vec<String>, bool),
 ) {
+    let mut hidden = 0;
     let mut table: BTreeMap<&str, (usize, [usize; 4])> = BTreeMap::new();
     for question in questions {
-        let results = search(&question.text);
+        let (results, good) = search(&question.text);
         let place = match question.target {
             Some(target) => results.iter().position(|id| *id == ids[target]),
-            None => results.is_empty().then_some(0),
+            None => (!good).then_some(0),
         };
-        let language = if is_ukrainian(&question.text) {
+        let language = if is_cyrillic(&question.text) {
             "2 Ukrainian"
         } else {
             "2 English"
@@ -193,6 +181,9 @@ fn report(
             for (slot, limit) in [1, 3, 5, 10].into_iter().enumerate() {
                 entry.1[slot] += usize::from(place.is_some_and(|place| place < limit));
             }
+        }
+        if question.target.is_some() && !good {
+            hidden += 1;
         }
         if misses && place.is_none_or(|place| place >= 5) {
             println!(
@@ -217,35 +208,122 @@ fn report(
             println!("  {:<18}{count:>5}{}", &row[2..], shares.concat());
         }
     }
+    println!("  answerable questions called \"no good match\": {hidden}");
 }
 
-/// Write the ranking signals of every question and item, for fitting the weights.
-fn signals(
+/// Average embeddings for `src/centres.bin`: questions, then passages; other scripts, then
+/// Cyrillic.
+fn centres(
     path: &str,
+    index: &Index,
+    vectors: &Vectors,
+    model: &Model,
+    questions: &[Question],
+) -> dikt::Result<()> {
+    let mut sums = vec![(vec![0f64; DIMENSIONS], 0f64); 4];
+    let mut add = |place: usize, vector: &[f32]| {
+        let (sum, count) = &mut sums[place];
+        sum.iter_mut()
+            .zip(vector)
+            .for_each(|(a, b)| *a += f64::from(*b));
+        *count += 1.0;
+    };
+    for question in questions.iter().filter(|question| question.kind != 'x') {
+        add(
+            usize::from(is_cyrillic(&question.text)),
+            &model.query(&question.text)?,
+        );
+    }
+    for chunk in index.chunks() {
+        add(
+            2 + usize::from(chunk.cyrillic),
+            vectors.get(&chunk.key).expect("embedded"),
+        );
+    }
+    let bytes: Vec<u8> = sums
+        .iter()
+        .flat_map(|(sum, count)| sum.iter().map(move |value| (value / count) as f32))
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    Ok(fs::write(path, bytes)?)
+}
+
+/// Fit the score by logistic regression on every (question, item) pair, and list the best
+/// scores of unanswerable questions, which decide the label thresholds.
+fn fit(
     index: &Index,
     vectors: &Vectors,
     model: &Model,
     questions: &[Question],
     ids: &[String],
 ) -> dikt::Result<()> {
-    let mut file = fs::File::create(path)?;
-    writeln!(file, "question,kind,relevant,keyword,meaning,contrast")?;
-    for (number, question) in questions.iter().enumerate() {
-        let ranker = Ranker::new(&question.text, Some(model.query(&question.text)?));
-        for ((signals, _), document) in ranker.rank(index, vectors).iter().zip(&index.documents) {
-            let relevant = question
-                .target
-                .is_some_and(|target| document.path.contains(&ids[target]));
-            writeln!(
-                file,
-                "{number},{},{},{},{},{}",
-                question.kind,
-                u8::from(relevant),
-                signals.keyword,
-                signals.meaning.unwrap_or(f32::NAN),
-                signals.contrast
-            )?;
+    for semantic in [true, false] {
+        let mut rows: Vec<(usize, [f64; 3], f64)> = Vec::new();
+        for (number, question) in questions.iter().enumerate().filter(|(_, q)| q.kind != 'x') {
+            let query = semantic.then(|| model.query(&question.text)).transpose()?;
+            let ranked = Ranker::new(&question.text, query).rank(index, vectors);
+            for ((signals, _), document) in ranked.iter().zip(&index.documents) {
+                let relevant = question
+                    .target
+                    .is_some_and(|t| document.path.contains(&ids[t]));
+                let meaning = f64::from(signals.meaning.unwrap_or(0.0));
+                let features = [1.0, f64::from(signals.keyword), meaning];
+                rows.push((number, features, f64::from(u8::from(relevant))));
+            }
         }
+        let chance = |w: &[f64; 3], x: &[f64; 3]| {
+            1.0 / (1.0 + (-(0..3).map(|i| w[i] * x[i]).sum::<f64>()).exp())
+        };
+        let mut weights = [0f64; 3];
+        for _ in 0..100 {
+            // Newton's method; the small ridge keeps unused features at zero.
+            let mut system = [[0f64; 4]; 3];
+            for (_, x, y) in &rows {
+                let p = chance(&weights, x);
+                for i in 0..3 {
+                    system[i][3] += x[i] * (y - p);
+                    for j in 0..3 {
+                        system[i][j] += x[i] * x[j] * p * (1.0 - p);
+                    }
+                }
+            }
+            for i in 0..3 {
+                system[i][i] += 0.005;
+                system[i][3] -= if i > 0 { 0.005 * weights[i] } else { 0.0 };
+            }
+            for i in 0..3 {
+                let row = system[i];
+                for (k, other) in system.iter_mut().enumerate().filter(|(k, _)| *k != i) {
+                    let _ = k;
+                    let factor = other[i] / row[i];
+                    (0..4).for_each(|j| other[j] -= factor * row[j]);
+                }
+            }
+            (0..3).for_each(|i| weights[i] += system[i][3] / system[i][i]);
+        }
+        let mut best = BTreeMap::<usize, (f64, f64)>::new();
+        for (number, x, y) in &rows {
+            let p = chance(&weights, x);
+            let entry = best.entry(*number).or_insert((0.0, 0.0));
+            entry.0 = entry.0.max(p);
+            entry.1 += y * p;
+        }
+        let pick = |answerable: bool| {
+            let mut scores: Vec<f64> = best
+                .iter()
+                .filter(|(number, _)| questions[**number].target.is_some() == answerable)
+                .map(|(_, (top, right))| if answerable { *right } else { *top })
+                .collect();
+            scores.sort_by(f64::total_cmp);
+            scores
+                .iter()
+                .map(|score| format!("{score:.3}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        println!("semantic {semantic}: bias, keyword, meaning = {weights:.3?}");
+        println!("  best score without an answer: {}", pick(false));
+        println!("  score of the right item:      {}\n", pick(true));
     }
     Ok(())
 }

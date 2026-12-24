@@ -67,6 +67,16 @@ pub fn is_common(word: &str) -> bool {
     COMMON.split_ascii_whitespace().any(|common| common == word)
 }
 
+/// Written mostly in Cyrillic letters.
+pub fn is_cyrillic(text: &str) -> bool {
+    let (mut cyrillic, mut letters) = (0usize, 0usize);
+    for character in text.chars().filter(|character| character.is_alphabetic()) {
+        letters += 1;
+        cyrillic += usize::from(('\u{400}'..='\u{52f}').contains(&character));
+    }
+    cyrillic * 2 > letters
+}
+
 /// 32-bit FNV-1a: stable across versions and platforms.
 pub fn term(text: &str) -> u32 {
     text.bytes().fold(0x811c_9dc5, |hash, byte| {

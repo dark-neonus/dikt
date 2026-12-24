@@ -524,7 +524,7 @@ fn show(io: &mut Io, question: &str, outcome: &Outcome, as_json: bool) -> Result
         let value = json!({
             "question": question,
             "mode": if outcome.semantic { "hybrid" } else { "keyword" },
-            "good_match": !outcome.hits.is_empty(),
+            "good_match": outcome.good_match,
             "total": outcome.total,
             "results": outcome.hits.iter().map(|hit| hit.json()).collect::<Vec<_>>(),
             "warnings": outcome.warnings,
@@ -533,6 +533,9 @@ fn show(io: &mut Io, question: &str, outcome: &Outcome, as_json: bool) -> Result
     }
     if outcome.hits.is_empty() {
         return io.line("No good match.");
+    }
+    if !outcome.good_match {
+        io.line("No good match. Closest, probably unrelated:")?;
     }
     for hit in &outcome.hits {
         let row = hit.json();

@@ -64,6 +64,8 @@ pub struct Chunk {
     /// Fragment terms, sorted.
     pub fragments: Vec<u32>,
     pub length: u32,
+    /// Written in Cyrillic; similarities are corrected per script.
+    pub cyrillic: bool,
 }
 
 type Key = [u8; 16];
@@ -638,8 +640,10 @@ fn chunk(title: &str, tags: &[String], parts: Vec<Part>) -> Chunk {
     }
     let mut fragments: Vec<u32> = pieces.into_iter().collect();
     fragments.sort_unstable();
-    let digest = hash(passage(title, &parts).as_bytes());
+    let passage = passage(title, &parts);
+    let digest = hash(passage.as_bytes());
     Chunk {
+        cyrillic: text::is_cyrillic(&passage),
         key: digest[..16].try_into().expect("16 bytes"),
         words: counts.into_iter().collect(),
         fragments,

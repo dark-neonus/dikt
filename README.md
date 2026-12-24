@@ -11,6 +11,7 @@ preserve only verified, reusable results.
 
 Highlights:
 
+- **Search by meaning.** `dikt search "QUESTION"` finds records in English and Ukrainian even when they use other words, on your own computer. See [Search](#search).
 - **Safe writes.** Every change is validated, and invalid writes touch nothing.
 - **Team-friendly IDs.** Items get hash IDs (`T-3f9a1c2e`) and record their author, so branches that each add items [merge without conflicts](#working-in-a-team).
 - **Agent-ready.** `dikt init` installs skills and instructions for Claude Code, GitHub Copilot and `AGENTS.md` readers. See the [recorded example](#example-two-agent-chats).
@@ -23,6 +24,7 @@ Highlights:
 uv add --dev dikt-cli
 uv run dikt init                          # create dikt/ + agent skills and instructions
 uv run dikt add task --title "Try DIKT" --tag dikt
+uv run dikt index setup                   # optional, once per computer: 135 MB model for search by meaning
 ```
 
 [`dikt-cli`](https://pypi.org/project/dikt-cli/) ships prebuilt binaries for
@@ -36,7 +38,7 @@ Other ways to install (details in the [tutorial](docs/TUTORIAL.md#install)):
 - As a global tool: `uv tool install dikt-cli`
 - Without installing: `uvx --from dikt-cli dikt --help`
 - As a standalone binary: download `dikt-<version>-<target>.tar.gz`/`.zip` from the [releases page](https://github.com/dark-neonus/dikt/releases)
-- From source (needs Rust ≥ 1.88): `uv add --dev "dikt-cli @ git+https://github.com/dark-neonus/dikt"` or `cargo install --git https://github.com/dark-neonus/dikt`
+- From source (needs Rust ≥ 1.89): `uv add --dev "dikt-cli @ git+https://github.com/dark-neonus/dikt"` or `cargo install --git https://github.com/dark-neonus/dikt`
 
 `dikt init` writes `uv run dikt` into the generated docs when the binary lives
 in the project's `.venv`, and plain `dikt` otherwise. Override with `--command`.
@@ -64,7 +66,8 @@ always preserved.
 
 ```sh
 dikt add task --title "Fix export" --tag csv-export --priority 2 --due 2026-12-01
-dikt list --query "export" --type task
+dikt search "why does the export fail?"
+dikt list --type task --status todo
 dikt update T-3f9a1c2e --status in_progress --add-check "Reproduce"
 dikt log T-3f9a1c2e "Reproduced with an empty file"
 dikt close T-3f9a1c2e --outcome "Fixed; regression test added"
@@ -84,11 +87,43 @@ the subcommand) or set `DIKT_ROOT`. The installed `dikt/README.md` has the full
 command contract, lifecycle and tagging policy. `dikt <command> --help` lists
 every option.
 
+## Search
+
+Ask in plain words. The best match comes first, with its file, section and a snippet. These are the
+records from the [example below](#example-two-agent-chats), which are in English:
+
+```console
+$ dikt search "що любить мій кіт?" --limit 2
+0.73 strong  T-75fa1246 [todo task] Buy the cat a new toy
+    dikt/tasks/T-75fa1246-buy-the-cat-a-new-toy.md > Description
+    Prefer a pink toy.
+0.65 strong  K-4aff87c2 [active knowledge] Cat likes the color pink
+    dikt/knowledge/K-4aff87c2-cat-likes-the-color-pink.md > Description
+    My cat likes pink. Use this when buying things for him. Based on owner observation, not a controlled test.
+3 more; use --limit to see them
+```
+
+- **Two kinds of search in one.** Keywords find exact terms and IDs; a small language model finds
+  other wordings. `dikt index setup` downloads the model once per computer. Without it, search uses
+  keywords only.
+- **Local.** The model runs on the CPU. Your records and questions are never sent anywhere.
+- **Always current.** The index notices changed files by itself. It is gitignored and can be deleted.
+- **Filters** by type, status, tag, author, dates, relations and any other metadata.
+- **Documents too.** `dikt convert report.pdf` turns the text of PDF, Office and CSV files into
+  Markdown, and `dikt search "..." --in docs` searches it.
+
+In our [benchmark](docs/BENCHMARK.md), the right record was among the first five for 91% of 160
+questions, and first for 67%. About a third of the questions that had no answer still got an
+unrelated record labelled as a match, so read a result before relying on it. With 5,000 items, a
+search took 0.24 s on a 2018 laptop.
+
+More: [Finding things](docs/TUTORIAL.md#9-finding-things) in the tutorial.
+
 ## Example: two agent chats
 
 This is a real, unedited recording of two separate Claude Code sessions
-(Claude Sonnet 5.5, started with `claude -p`) in a fresh project where dikt 0.2.0
-was installed (a local build) and `uv run dikt init` had been run. Nothing else was set up: the
+(Claude Sonnet 5.6, started with `claude -p`) in a fresh project where dikt 1.0.0-rc.1
+was installed (a local build), and `uv run dikt init` and `uv run dikt index setup` had been run. Nothing else was set up: the
 agent found the `dikt` skill and the project instructions by itself. The
 sessions could run `dikt`, read files and edit them, and use a few read-only
 shell commands. The subject is a cat.
@@ -111,45 +146,46 @@ Also I decided to move his bowl with food to kitchen because in living room it m
 
 Response:
 
-> I searched the project records first and found nothing on your cat, so I saved everything as new records. `uv run dikt validate` passes.
-> 
-> | ID | Type | Content |
+> I saved everything to the project's DIKT records:
+>
+> | What | Saved as | ID |
 > |---|---|---|
-> | T-431db8c8 | Task | Feed the cat this evening (due 2026-11-20) |
-> | T-e7e9a721 | Task | Buy the cat a new toy, preferably pink (due 2026-11-21) |
-> | I-fded8849 | Idea | Find the cat a friend |
-> | K-b9329026 | Knowledge | The cat likes pink, from your playtime observations. I marked it informal, not rigorously verified. |
-> | D-524ab929 | Decision | Move the food bowl to the kitchen, because the living room got messy |
-> 
-> I saved the bowl decision as accepted because you said you decided it. I also registered six new tags in `dikt/tags.yaml`: `cat`, `cat-feeding`, `cat-toys`, `cat-food-bowl`, `cat-companion` and `pink`.
-> 
-> Nothing is committed. If you want a commit, I can make one.
+> | Feed him this evening | Task, due today (Dec 24) | `T-e8509d81` |
+> | Buy him a new toy, preferably pink | Task, due tomorrow (Dec 25), linked to the pink note | `T-75fa1246` |
+> | Find him a friend | Idea, not yet a task | `I-903fc2bd` |
+> | He likes pink | Knowledge, based on your observations from playtime | `K-4aff87c2` |
+> | Food bowl goes to the kitchen, because it made a mess in the living room | Decision, accepted | `D-f81a1e95` |
+>
+> **Tomorrow is Christmas Day**, so the pet shop may be closed or close early. Check its hours, or buy the toy this evening if it's still open.
+>
+> If you haven't moved the bowl yet, do it before this evening's feeding, or tell me and I'll add it as a task.
+>
+> I also added a few tags (such as `cat`, `feeding` and `toys`) to `dikt/tags.yaml`. The records pass validation but aren't committed; I can commit them as "Add cat care tasks and notes" if you like.
 
 What ended up on disk (`uv run dikt list`; oldest first):
 
 ```text
-T-431db8c8 [todo] Feed the cat this evening
-T-e7e9a721 [todo] Buy the cat a new toy
-I-fded8849 [open] Find the cat a friend
-K-b9329026 [active] Cat likes the color pink
-D-524ab929 [accepted] Move the cat's food bowl to the kitchen
+K-4aff87c2 [active] Cat likes the color pink
+T-e8509d81 [todo] Feed the cat this evening
+T-75fa1246 [todo] Buy the cat a new toy
+I-903fc2bd [open] Find a friend for the cat
+D-f81a1e95 [accepted] Move the cat food bowl to the kitchen
 ```
 
-The decision, as the agent stored it (`uv run dikt get D-524ab929 --full`):
+The decision, as the agent stored it (`uv run dikt get D-f81a1e95 --full`):
 
 ```markdown
 ---
 schema_version: 1
-id: D-524ab929
+id: D-f81a1e95
 type: decision
-title: Move the cat's food bowl to the kitchen
+title: Move the cat food bowl to the kitchen
 author: Alex Morgan
 tags:
 - cat
-- cat-food-bowl
-- cat-feeding
-created: "2026-11-20T13:50:03.486248+02:00"
-updated: "2026-11-20T13:50:03.486248+02:00"
+- feeding
+created: "2026-12-24T20:47:38.053926+02:00"
+updated: "2026-12-24T20:47:38.053926+02:00"
 links:
   jira: []
   mr: []
@@ -157,9 +193,9 @@ links:
   confluence: []
   items: []
 status: accepted
-decided: "2026-11-20"
+decided: "2026-12-24"
 revisit: null
-revisit_when: The kitchen location causes problems for the cat or the household
+revisit_when: ""
 based_on: []
 supersedes: []
 superseded_by: null
@@ -169,19 +205,19 @@ superseded_by: null
 
 
 ## Context
-The cat's food bowl was in the living room, where eating made a mess.
+The food bowl in the living room made a mess.
 
 ## Options
-Keep the bowl in the living room; move it to the kitchen.
+Keep the bowl in the living room, or move it to the kitchen.
 
 ## Decision
-Move the cat's food bowl to the kitchen.
+Move the bowl to the kitchen.
 
 ## Consequences
-Less mess in the living room. The cat must be fed in the kitchen from now on.
+Expected: less mess in the living room. The cat is fed in the kitchen from now on.
 
 ## Log
-- 2026-11-20T13:50:03.486295+02:00 [created] Move the cat's food bowl to the kitchen
+- 2026-12-24T20:47:38.053974+02:00 [created] Move the cat food bowl to the kitchen
 ```
 
 ### Chat 2: using what was saved
@@ -196,36 +232,35 @@ Also I have found my cats bowl in kitchen, butI remember that it was in my livin
 
 Response:
 
-> **The bowl:** You moved it yourself. Your project records have an accepted decision, D-524ab929, dated today (2026-11-20). It says to move the cat's food bowl from the living room to the kitchen, because eating in the living room made a mess. So the kitchen is now the bowl's permanent spot. Feed the cat there from now on. The decision says to revisit it if the kitchen causes problems for the cat or the household.
-> 
-> **The toy:** Your records already have a task for this, T-e7e9a721, due tomorrow (2026-11-21). It says to prefer pink, because you noticed the cat seems to like that color (K-b9329026). That's an informal observation, not a verified one.
-> 
-> I'd suggest a **pink feather wand or a pink crinkle ball**, for these reasons:
-> - **Feather wand:** It gets you playing with the cat. That gives the cat exercise and bonding time, and you're already watching what it responds to during playtimes. It also satisfies the pink preference.
-> - **Crinkle ball or small plush mouse:** It's cheap and light, and the cat can bat it around alone. That helps on days you aren't around.
-> - **Pink as a tiebreaker only:** Cats see color much less vividly than people do, so pink may not be what draws the cat in. Motion, sound and texture matter more. I'd choose by how the toy moves, then pick pink within that.
-> 
-> You could also buy two cheap toys and see which one the cat prefers. The result would be a useful note for the records.
-> 
-> I haven't changed anything in the records. Once you've bought the toy, I can mark the task done and log which toy and how the cat reacted.
+> **Toy: a pink wand toy (a feather or plush lure on a stick).**
+>
+> - **Why pink:** your notes say your cat likes pink. That's from watching him play a few times, not a controlled test. Cats also see reds and pinks poorly, so he may be responding to something else about those toys, such as texture or movement.
+> - **Why a wand:** this is my general suggestion, not something from your notes. It lets him stalk, chase and pounce, and you get to play with him. Put it away afterwards, because strings can be dangerous if chewed or swallowed.
+>
+> If you want something he can play with alone, try a pink kicker pillow or a soft ball with no small parts that come off. Your "Buy the cat a new toy" task is due tomorrow, 25 December.
+>
+> **Bowl: it's in the kitchen because it was decided to move it there.** Your project has an accepted decision dated today, "Move the cat food bowl to the kitchen", recorded under Alex Morgan:
+>
+> - **Reason:** the bowl was making a mess in the living room.
+> - **Plan:** feed him in the kitchen from now on.
+>
+> So you can leave it where it is. There's also an open task to feed him this evening, in case you haven't yet.
 
-The agent searched DIKT before answering, found the bowl decision and the toy
-task, and cited them by ID. It also treated the pink preference as an informal
-observation rather than a fact, because that is how it was recorded. It wrote
-nothing: every item's `created` and `updated` timestamps are still identical.
+The agent ran two searches before answering, `buying a toy for the cat` and
+`cat food bowl moved from living room to kitchen`, then read the records it found. It treated the
+pink preference as an informal observation, because that is how it was recorded. It changed nothing
+in the collection.
 
-**How reliable is the search?** The agent decides whether to look. With the
-first wording of the instructions, 2 of 6 repeats of chat 2 searched DIKT and
-the rest answered generically. After the instructions were changed to say that
-everyday questions count too ("Search before you answer"), 6 of 6 repeats
-searched. The final recording above was made with that wording. Check your own
-setup with a fresh chat (see the [tutorial](docs/TUTORIAL.md#12-working-with-ai-agents)).
+**How reliable is this?** The agent decides whether to look. We ran chat 2 six times on copies of
+the project; all six searched first and found the bowl decision. The recording above is the first
+of them. Check your own setup with a fresh chat (see the
+[tutorial](docs/TUTORIAL.md#12-working-with-ai-agents)).
 
-You can repeat this yourself (needs dikt 0.2.0 or newer):
+You can repeat this yourself (needs dikt 1.0.0 or newer):
 
 ```sh
 mkdir cat-owner && cd cat-owner && git init && uv init --python 3.14
-uv add --dev dikt-cli && uv run dikt init
+uv add --dev dikt-cli && uv run dikt init && uv run dikt index setup
 claude          # then paste the chat 1 prompt, start a new chat, paste the chat 2 prompt
 ```
 
@@ -269,13 +304,16 @@ Git; see [Git and teams](docs/TUTORIAL.md#14-git-and-teams).
 ## Development
 
 ```sh
-cargo test                 # unit and integration tests
+cargo test                 # unit and integration tests; semantic ones are skipped
+DIKT_TEST_CACHE=~/.cache/dikt cargo test --release   # with them, after `dikt index setup`
 cargo clippy --all-targets
+cargo run --release --example benchmark -- benchmark/tuning.txt   # search accuracy
 uv build                   # binary wheel + sdist via maturin
 ```
 
-Releasing: bump `version` in `Cargo.toml`, commit, then tag and push
-(`git tag v0.2.0 && git push origin v0.2.0`). The `Release` workflow runs the
+Releasing: bump `version` in `Cargo.toml`, describe the version in `CHANGELOG.md`, commit, then
+tag and push (`git tag v1.0.0 && git push origin v1.0.0`). Tags with a hyphen, such as
+`v1.0.0-rc.1`, become pre-releases. The `Release` workflow runs the
 tests, builds wheels (Linux glibc x86_64/aarch64, Linux musl x86_64, macOS
 x86_64/arm64, Windows x86_64), an sdist and standalone binaries, and publishes them with
 `SHA256SUMS` as a GitHub release, then uploads the wheels and sdist to PyPI
@@ -292,11 +330,17 @@ Layout:
 ```text
 src/store.rs     parsing, validation (hand-written schema), IDs, lifecycle, transactional writes
 src/views.rs     backlog, decision review flags, daily/weekly reports
+src/search.rs    ranking, filters and result text (weights in the constants at the top)
+src/index.rs     search index on disk: chunks, vectors, updates
+src/model.rs     the embedding model, in plain Rust; tokenizer.rs is its tokenizer
+src/setup.rs     model download and verification
+src/convert.rs   PDF, Office and CSV files to Markdown
 src/cli.rs       clap adapter, projection and filtering
 src/init.rs      project installer (templates embedded at compile time)
 src/yaml.rs      strict YAML loading and deterministic emitting
 templates/       files installed by `dikt init` ({{DIKT}}, {{ROOT}}, {{UP}} placeholders)
-tests/           store, cli, views, collaboration and init tests
+tests/           store, cli, views, collaboration, init and search tests
+benchmark/       search questions; examples/benchmark.rs runs them (docs/BENCHMARK.md)
 ```
 
 Keep the core rules in `store`/`views` independent of the CLI adapter. Update
@@ -304,7 +348,9 @@ templates, tests and this README together.
 
 ## Limits
 
-- Search is substring matching, listed oldest first. There is no ranking or index.
+- Search is not perfect: see the [measured accuracy](docs/BENCHMARK.md). It is tuned for English and Ukrainian.
+- The model runs on the CPU only. The first index of 5,000 items takes about two minutes.
+- `dikt convert` extracts text only: no images and no OCR. `.doc` files need LibreOffice.
 - Multi-file writes roll back on ordinary failures but are not crash-atomic.
 - The write lock serializes writers on one machine only, not separate clones.
 - There is no delete command and no schema migration command.

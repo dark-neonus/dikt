@@ -1,5 +1,8 @@
 //! DIKT: decisions, ideas, knowledge and tasks as validated local Markdown.
 
+// The plain form reads the same for constant and variable sizes.
+#![allow(clippy::chunks_exact_to_as_chunks)]
+
 pub mod cli;
 pub mod convert;
 pub mod error;

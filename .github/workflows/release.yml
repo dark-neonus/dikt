@@ -21,9 +21,20 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
+  changelog:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag, Cargo.toml and CHANGELOG.md must agree
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qx "version = \"$version\"" Cargo.toml || { echo "::error::Cargo.toml is not at $version"; exit 1; }
+          grep -qE "^## ${version%%-*}( |$)" CHANGELOG.md || { echo "::error::CHANGELOG.md has no entry for ${version%%-*}"; exit 1; }
+
   wheels:
     name: wheel (${{ matrix.label }})
-    needs: test
+    needs: [test, changelog]
     strategy:
       fail-fast: false
       matrix:
@@ -42,13 +53,15 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           args: --release --out dist
+          # The old compiler in the ARM container does not define this, and `ring` needs it.
+          docker-options: -e CFLAGS_aarch64_unknown_linux_gnu=-D__ARM_ARCH=8
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.label }}
           path: dist/*.whl
 
   sdist:
-    needs: test
+    needs: [test, changelog]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -63,7 +76,7 @@ jobs:
 
   binaries:
     name: binary (${{ matrix.target }})
-    needs: test
+    needs: [test, changelog]
     strategy:
       fail-fast: false
       matrix:
@@ -87,7 +100,7 @@ jobs:
         run: |
           name="dikt-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir -p "$name" out
-          cp README.md "$name/"
+          cp README.md CHANGELOG.md "$name/"
           if [[ "${{ matrix.target }}" == *windows* ]]; then
             cp "target/${{ matrix.target }}/release/dikt.exe" "$name/"
             7z a "out/$name.zip" "$name" > /dev/null
@@ -113,6 +126,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           body: |
             Install into a uv project (prebuilt wheel, no Rust needed): see the

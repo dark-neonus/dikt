@@ -95,7 +95,7 @@ fn is_idempotent_and_preserves_project_content() {
     let agents = fs::read_to_string(root.join("AGENTS.md")).unwrap();
     assert!(
         agents.starts_with("# Project rules\n\nKeep me.\n\n")
-            && agents.contains("uv run dikt list")
+            && agents.contains("uv run dikt search")
     );
     assert_eq!(agents.matches("<!-- dikt:start -->").count(), 1);
 }

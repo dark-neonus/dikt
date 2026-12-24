@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.whl binary
+tests/files/* binary
+*.bin binary

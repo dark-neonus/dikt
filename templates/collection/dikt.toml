@@ -1,2 +1,9 @@
 # DIKT collection marker: `dikt` locates this collection by this file. Do not delete.
 schema_version = 1
+
+# Settings for `dikt search`. Remove the leading # to change a default.
+# [search]
+# semantic = true    # false: keyword search only, the model is never used
+#
+# [docs]
+# reports = false    # true: include reports/ in `dikt search --in docs`

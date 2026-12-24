@@ -231,6 +231,7 @@ fn has(value: Option<&Value>, wanted: &str) -> bool {
         Some(Value::String(text)) => text == wanted,
         Some(Value::Array(values)) => values.iter().any(|value| has(Some(value), wanted)),
         Some(Value::Object(values)) => values.values().any(|value| has(Some(value), wanted)),
+        #[allow(clippy::cmp_owned)] // JSON numbers and booleans, compared as text
         Some(other) => other.to_string() == wanted,
     }
 }
@@ -273,6 +274,8 @@ pub struct Hit {
     pub snippet: String,
     pub score: f32,
     pub label: Label,
+    /// Position of the document and of its best chunk in the index.
+    source: (usize, usize),
 }
 
 impl Hit {
@@ -595,12 +598,12 @@ pub fn search_with(
     let semantic = query.is_some();
 
     let ranker = Ranker::new(question, query);
-    let mut hits: Vec<(Hit, bool)> = ranker
+    let mut hits: Vec<Hit> = ranker
         .rank(&index, &vectors)
         .into_iter()
         .zip(&index.documents)
-        .filter_map(|((signals, place), document)| {
-            // Only documents worth showing are looked at further.
+        .enumerate()
+        .filter_map(|(position, ((signals, chunk), document))| {
             let id = document.path.rsplit('/').next().unwrap_or("");
             let id = id.splitn(3, '-').take(2).collect::<Vec<_>>().join("-");
             let id = if corpus == Corpus::Items {
@@ -634,34 +637,29 @@ pub fn search_with(
             if inactive && !exact {
                 score *= INACTIVE_FACTOR;
             }
-            let (section, snippet) = document
-                .chunks
-                .get(place)
-                .map(|chunk| ranker.quote(chunk))
-                .unwrap_or_default();
-            let hit = Hit {
+            Some(Hit {
                 path: format!("{}/{}", folder_name(store), document.path),
                 title: document.title.clone(),
                 metadata,
-                section,
-                snippet,
+                section: String::new(),
+                snippet: String::new(),
                 score,
                 label,
-            };
-            Some((hit, exact))
+                source: (position, chunk),
+            })
         })
         .collect();
-    hits.sort_by(|(a, a_exact), (b, b_exact)| {
-        b_exact
-            .cmp(a_exact)
+    let is_exact = |hit: &Hit| hit.label == Label::Exact;
+    hits.sort_by(|a, b| {
+        is_exact(b)
+            .cmp(&is_exact(a))
             .then(b.score.total_cmp(&a.score))
             .then_with(|| a.path.cmp(&b.path))
     });
-    let mut hits: Vec<Hit> = hits.into_iter().map(|(hit, _)| hit).collect();
     replacements_first(&mut hits);
     let good = hits.iter().filter(|hit| hit.label != Label::Weak).count();
     // Weak matches only fill up a short list, and are noise next to an exact match.
-    let exact = hits.iter().any(|hit| hit.label == Label::Exact);
+    let exact = hits.iter().any(is_exact);
     let mut place = 0;
     hits.retain(|hit| {
         place += 1;
@@ -669,6 +667,12 @@ pub fn search_with(
     });
     let total = hits.len();
     hits.truncate(limit);
+    for hit in &mut hits {
+        let (document, chunk) = hit.source;
+        if let Some(chunk) = index.documents[document].chunks.get(chunk) {
+            (hit.section, hit.snippet) = ranker.quote(chunk);
+        }
+    }
     Ok(Outcome {
         hits,
         total,

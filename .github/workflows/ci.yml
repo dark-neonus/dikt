@@ -22,11 +22,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
+      - name: Restore the semantic model
+        uses: actions/cache@v4
+        with:
+          path: .model-cache
+          key: multilingual-e5-small-q8-761b726d
+          enableCrossOsArchive: true
+      - name: Install the semantic model
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/project"
+          cargo run --release -- init "$RUNNER_TEMP/project"
+          DIKT_CACHE_DIR="$PWD/.model-cache" cargo run --release -- --root "$RUNNER_TEMP/project/dikt" index setup
       - name: cargo test
         shell: bash
         run: |
           set -o pipefail
-          cargo test --no-fail-fast 2>&1 | tee test.log
+          export DIKT_TEST_CACHE="$PWD/.model-cache"
+          cargo test --release --no-fail-fast 2>&1 | tee test.log
       - name: Surface test failures as an annotation
         if: failure()
         shell: bash

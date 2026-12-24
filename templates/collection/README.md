@@ -15,7 +15,7 @@ pass the collection explicitly before the subcommand:
 
 ```sh
 {{DIKT}} --root /absolute/path/to/{{ROOT}} validate
-DIKT_ROOT=/absolute/path/to/{{ROOT}} {{DIKT}} list --query "topic"
+DIKT_ROOT=/absolute/path/to/{{ROOT}} {{DIKT}} search "topic"
 ```
 
 ## CLI Contract
@@ -27,7 +27,9 @@ an example ID points at the intended record.
 |---|---|
 | `dikt add TYPE --title TEXT --tag TAG` | Create task, idea, knowledge or decision |
 | `dikt get ID --full` | Read metadata and body |
-| `dikt list --type TYPE --query WORDS` | Filter and search records |
+| `dikt search "QUESTION"` | Best matching records first, by meaning and keywords |
+| `dikt search "QUESTION" --in docs` | The same for context, docs, guides, procedures and tools |
+| `dikt list --type TYPE --query WORDS` | List all records that pass filters, oldest first |
 | `dikt update ID --status VALUE` | Update validated metadata |
 | `dikt update ID --set FIELD=VALUE` | Other metadata; JSON values supported |
 | `dikt edit ID --section NAME --text TEXT` | Replace one permitted body section |
@@ -40,15 +42,19 @@ an example ID points at the intended record.
 | `dikt report week --date YYYY-MM-DD` | Select an ISO week |
 | `dikt backlog` | Refresh the local, generated backlog |
 | `dikt validate` | Strict schema, tag, reference and lifecycle checks |
+| `dikt index setup` | Install the semantic model (once per computer) and build the index |
+| `dikt index build` / `status` | Update or inspect the search index |
+| `dikt convert FILE` | Extract the text of an office file or PDF into docs/ |
+| `dikt changelog` | What changed in each dikt version |
 | `dikt init --refresh` | Update dikt-managed docs and skills |
 
 Run command-specific `--help` for actual options. `list` defaults to 20 results;
 use `--limit` and `--offset` to page. Filters include `--status`, `--tag`,
-`--since`, `--due`, `--based-on`, `--related` and `--revisit-due`. Search
+`--since`, `--due`, `--based-on`, `--related` and `--revisit-due`. Its `--query`
 matches all whitespace-separated words case-insensitively across rendered
 metadata and body, including logs. Ordering is oldest-first by creation time, not relevance.
 Use `--fields id,title,tags` for projection and `--json` for machine output.
-Diagnostics are on stderr. Search free-form resources separately.
+Diagnostics are on stderr.
 
 `update` supports `--add-tag`, `--rm-tag`, `--add-check`, `--check N` and
 `--uncheck N` (1-based), plus `--link KIND=VALUE`. `--set due=null` clears
@@ -56,6 +62,39 @@ a due date. `--set` uses JSON when parseable, otherwise a string. Identity,
 version and managed lifecycle-link fields cannot be casually overwritten.
 The generic external-reference link slots (jira, mr, commits, confluence)
 are optional metadata; they execute no remote calls and imply no integration.
+
+## Search
+
+`dikt search "QUESTION"` accepts an ordinary question in English or Ukrainian, or
+an item's ID or title. Results show ID, status, type, title, file, section and a
+snippet, with a score from 0 to 1 and a label: `exact` (the ID or title itself),
+`strong`, `related` or `weak`. When nothing better than `weak` is found the
+output starts with `No good match`; the closest records are still listed, because
+the right one is occasionally among them. Superseded, rejected, outdated and
+dropped records rank lower and show their status and replacement.
+
+Filters: `--type`, `--status`, `--tag`, `--author`, `--based-on`, `--related`,
+`--created-after/-before`, `--updated-after/-before`, `--due-after/-before` (dates
+are inclusive) and `--where FIELD=VALUE` for any other metadata, for example
+`--where priority=1`, `--where due=null` or `--where links.jira=ABC-1`. They
+apply before ranking. Repeat `--type` or `--status` to allow several values, and
+`--tag` to require several.
+
+Search uses keywords alone until `dikt index setup` has installed the semantic
+model: about 135 MB, downloaded once per computer and shared by all projects. It
+runs locally on the CPU; no other command uses the network. The index in
+`.dikt-index/` is a disposable, gitignored cache. Every search compares file
+contents and updates it, so edits, `git pull` and branch switches need no action.
+After large changes, search says how many parts are still keyword-only; run
+`dikt index build`.
+
+Settings in `dikt.toml`: `semantic = false` under `[search]` turns the model off;
+`reports = true` under `[docs]` includes reports in `--in docs`.
+
+`dikt convert FILE` writes the text of a PDF, DOCX, PPTX, XLSX, XLS, CSV or DOC file
+(DOC needs LibreOffice) to `docs/`. Images and scans are not read. The file records its
+original's path and hash: search warns when the original has changed, and converting
+again updates it. A Markdown file edited by hand is only replaced with `--force`.
 
 ## Item Lifecycle
 
@@ -117,6 +156,7 @@ Default reads, writes and validate are strict. One bad record can block them.
 recovery reads: warn, exclude invalid/ambiguous records and invalid dependents,
 and never repair files. A valid tag registry is still required. Absence from
 partial recovery results is not proof that a record does not exist.
+`dikt search` always skips unreadable records with a warning naming each file.
 File writes use atomic replacement and serialize writers with `.dikt-write.lock`.
 Ordinary multi-file write failures attempt rollback, but process/OS crashes
 can interrupt a multi-file change. Inspect differences, back up and validate
@@ -125,8 +165,7 @@ Never delete records. Hash IDs avoid cross-branch collisions, but two people
 editing the same item still conflict in Git like any file, and so do shared
 files such as `tags.yaml` (when both add a tag) and a day's report (when both
 generate it): resolve those explicitly, and regenerate reports after merging.
-No database, full-text index, embeddings, MCP adapter or migration command
-is implemented.
+No database, MCP adapter or migration command is implemented.
 
 ## Routine Maintenance
 

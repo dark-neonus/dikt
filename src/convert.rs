@@ -182,13 +182,15 @@ fn member(archive: &mut Archive, name: &str) -> Result<String> {
 }
 
 /// Text of Word and PowerPoint XML, which use the same element names: `p` paragraph, `t` text,
-/// `tab`, `br`, `tbl`/`tr`/`tc` table parts. Headings and list items are marked as Markdown.
+/// `tab`, `br`, `tbl`/`tr`/`tc` table parts. Headings, list items and tables become Markdown;
+/// a table inside a table becomes text of the outer cell.
 fn office_text(xml: &str) -> Result<String> {
     let mut reader = quick_xml::Reader::from_str(xml);
     let mut result = String::new();
     let mut paragraph = String::new();
     let mut prefix = String::new();
-    let (mut in_text, mut cells) = (false, 0usize);
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let (mut in_text, mut tables) = (false, 0usize);
     let fail = |error: &dyn std::fmt::Display| Error(format!("damaged document: {error}"));
     loop {
         let event = reader.read_event().map_err(|error| fail(&error))?;
@@ -197,7 +199,7 @@ fn office_text(xml: &str) -> Result<String> {
             Event::Start(element) | Event::Empty(element) => match element.local_name().as_ref() {
                 "t" => in_text = !empty,
                 "tab" => paragraph.push(' '),
-                "br" | "cr" => paragraph.push(if cells > 0 { ' ' } else { '\n' }),
+                "br" | "cr" => paragraph.push('\n'),
                 "pStyle" => {
                     for attribute in element.attributes().flatten() {
                         if attribute.key.local_name().as_ref() == "val" {
@@ -206,12 +208,16 @@ fn office_text(xml: &str) -> Result<String> {
                     }
                 }
                 "numPr" if prefix.is_empty() => prefix = "- ".into(),
-                "tc" if !empty => cells += 1,
+                "tbl" if !empty => tables += 1,
+                "tr" if tables == 1 => rows.push(Vec::new()),
+                "tc" if tables == 1 => {
+                    if let Some(row) = rows.last_mut() {
+                        row.push(String::new());
+                    }
+                }
                 _ => {}
             },
-            Event::Text(text) if in_text => {
-                paragraph.push_str(&text);
-            }
+            Event::Text(text) if in_text => paragraph.push_str(&text),
             Event::GeneralRef(reference) if in_text => match reference.resolve_char_ref() {
                 Ok(Some(character)) => paragraph.push(character),
                 _ => paragraph.push_str(
@@ -222,26 +228,27 @@ fn office_text(xml: &str) -> Result<String> {
                 "t" => in_text = false,
                 "p" => {
                     let text = paragraph.trim();
-                    if cells > 0 {
-                        if !text.is_empty() {
-                            let _ = write!(result, "{text} ");
+                    let cell = rows.last_mut().and_then(|row| row.last_mut());
+                    match cell {
+                        Some(cell) if tables > 0 => {
+                            cell.push_str(text);
+                            cell.push(' ');
                         }
-                    } else if !text.is_empty() {
-                        let _ = write!(result, "{prefix}{text}\n\n");
+                        _ if !text.is_empty() => {
+                            let _ = write!(result, "{prefix}{text}\n\n");
+                        }
+                        _ => {}
                     }
                     paragraph.clear();
                     prefix.clear();
                 }
-                "tc" => {
-                    cells = cells.saturating_sub(1);
-                    result.push_str(if cells == 0 { "| " } else { " " });
+                "tbl" => {
+                    tables = tables.saturating_sub(1);
+                    if tables == 0 {
+                        result.push_str(&markdown_table(rows.drain(..)));
+                        result.push('\n');
+                    }
                 }
-                "tr" if cells == 0 => {
-                    let row = result.trim_end_matches(['|', ' ']).len();
-                    result.truncate(row);
-                    result.push('\n');
-                }
-                "tbl" if cells == 0 => result.push('\n'),
                 _ => {}
             },
             Event::Eof => return Ok(result),
@@ -323,8 +330,9 @@ fn table(bytes: &[u8]) -> Result<String> {
         .map_err(|_| Error::new("not UTF-8 text; save the file as CSV UTF-8 and try again"))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let first = text.lines().next().unwrap_or("");
-    let delimiter = [b',', b';', b'\t']
-        .into_iter()
+    let delimiter = b",;\t"
+        .iter()
+        .copied()
         .max_by_key(|delimiter| {
             (
                 first.matches(*delimiter as char).count(),

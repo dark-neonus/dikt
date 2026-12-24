@@ -1,4 +1,4 @@
-# Managed by dikt init.
+# Managed by dikt init. The last line covers the search index (.dikt-index/).
 /Backlog.md
 /.dikt-write.lock/
 /.dikt-*

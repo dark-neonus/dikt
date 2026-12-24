@@ -315,7 +315,7 @@ pub fn init(
     }
     let _ = write!(
         report,
-        "\nDIKT collection: {} ({count} items, valid)\nAgent command: {command}\nNext: {command} add task --title \"...\" --tag dikt",
+        "\nDIKT collection: {} ({count} items, valid)\nAgent command: {command}\nNext: {command} add task --title \"...\" --tag dikt\nOptional, once per computer: {command} index setup (135 MB model, lets search understand meaning)",
         collection.display()
     );
     Ok(report)

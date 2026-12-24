@@ -535,7 +535,7 @@ fn show(io: &mut Io, question: &str, outcome: &Outcome, as_json: bool) -> Result
         return io.line("No good match.");
     }
     if !outcome.good_match {
-        io.line("No good match. Closest, probably unrelated:")?;
+        io.line("No good match. Closest:")?;
     }
     for hit in &outcome.hits {
         let row = hit.json();

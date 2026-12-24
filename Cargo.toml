@@ -1,12 +1,12 @@
 [package]
 name = "dikt"
-version = "0.2.0"
+version = "1.0.0-rc.1"
 edition = "2024"
 rust-version = "1.89"
 description = "Decisions, ideas, knowledge and tasks as validated local Markdown, for people and AI agents"
 readme = "README.md"
 repository = "https://github.com/dark-neonus/dikt"
-include = ["src/**", "templates/**", "tests/**", "Cargo.toml", "Cargo.lock", "pyproject.toml", "README.md", "docs/**"]
+include = ["src/**", "templates/**", "tests/**", "Cargo.toml", "Cargo.lock", "pyproject.toml", "README.md", "docs/**", "CHANGELOG.md", "benchmark/**", "examples/**"]
 
 [[bin]]
 name = "dikt"

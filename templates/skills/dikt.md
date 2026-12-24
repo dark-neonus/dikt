@@ -13,10 +13,16 @@ Read [{{ROOT}}/AGENTS.md]({{UP}}{{ROOT}}/AGENTS.md) for retrieval and preservati
 
 1. Run `{{DIKT}}` from the project root or a subdirectory (the collection is found via
    `{{ROOT}}/dikt.toml`). Elsewhere use `{{DIKT}} --root <abs path to {{ROOT}}> ...`.
-2. Search `{{DIKT}} list --query "topic"` with relevant `--type`, `--tag`, `--based-on`
-   or `--related` filters. Page with `--offset` if more results exist. Read only
-   relevant IDs with `{{DIKT}} get <ID> --full`. `--json` is available for retrieval.
-   If invalid records block retrieval, use `get` or `list --skip-invalid` only
+2. Search with `{{DIKT}} search "the question in plain words"`, once per topic. English and
+   Ukrainian both work, also across the two languages. Best matches come first, labelled
+   `exact`, `strong`, `related` or `weak`; `No good match` means the records probably do not
+   answer the question, though a listed `weak` result can still be the right one. Follow
+   `Replaced by` from superseded records. Narrow with `--type`, `--tag`, `--status`,
+   `--author`, `--created-after`, `--where FIELD=VALUE` and others (`search --help`).
+   Search guides, procedures and other documents with `--in docs`. Read relevant IDs with
+   `{{DIKT}} get <ID> --full`. Use `{{DIKT}} list` with filters to enumerate records
+   completely, for example all open tasks. `--json` is available for both.
+   If invalid records block `list` or `get`, use `--skip-invalid` only
    as an explicit recovery read. Inspect stderr warnings; results are incomplete
    and excluded records are not repaired. Never use recovery output as proof
    that a record does not exist. Writes and validation remain strict.
@@ -53,6 +59,13 @@ Read [{{ROOT}}/AGENTS.md]({{UP}}{{ROOT}}/AGENTS.md) for retrieval and preservati
 - `report [today|yesterday|YYYY-MM-DD|week]` always saves. Weekly selection
   supports `--date YYYY-MM-DD`. Edit only handwritten sections outside generation
   markers; preserve existing summaries and do not inflate activity into outcomes.
+
+## Documents
+
+- `{{DIKT}} convert FILE` extracts the text of a PDF, DOCX, PPTX, XLSX, XLS, CSV or DOC file
+  into `{{ROOT}}/docs/` so that `search --in docs` finds it. The original stays the source of truth.
+- If search says it is keyword-only, results are still valid but miss rewordings. Tell the
+  user about `{{DIKT}} index setup` (one 135 MB download) instead of running it unasked.
 
 If the CLI fails, report the error. Do not hand-edit item files as a fallback.
 Only preserve verified reusable findings and meaningful choices; no record is

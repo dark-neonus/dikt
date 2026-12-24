@@ -6,11 +6,12 @@ README.md owns operations. Files marked *managed* are rewritten by
 
 ```text
 {{ROOT}}/
-  dikt.toml                       # collection marker (do not delete)
+  dikt.toml                       # collection marker and settings (do not delete)
   tags.yaml                       # canonical tag names and broad_tags
   README.md  STRUCTURE.md         # managed docs
   AGENTS.md  CLAUDE.md            # managed agent rules (CLAUDE.md imports AGENTS.md)
-  .gitignore                      # managed: Backlog.md, write lock
+  .gitignore                      # managed: Backlog.md, write lock, search index
+  .dikt-index/                    # generated search index (gitignored, safe to delete)
   Inbox.md                        # drafts awaiting triage
   Scratch.md                      # temporary current-task notes
   tasks/                          # T-... Markdown items
@@ -23,7 +24,8 @@ README.md owns operations. Files marked *managed* are rewritten by
   context/                        # environment facts
   tools/                          # shared tool setup
   guides/                         # learning and recall resources
-  docs/                           # preserved external references with provenance
+  docs/                           # preserved external references with provenance,
+                                  # including files made by `dikt convert`
 ```
 
 Agent integrations live outside this folder: `.claude/skills/dikt*`,

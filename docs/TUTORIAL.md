@@ -84,7 +84,7 @@ binaries for Linux x86_64/aarch64 (glibc ≥ 2.17), Linux x86_64 musl, macOS
 x86_64/arm64 and Windows x86_64, so no Rust is needed. On other platforms uv
 builds it from source, which needs Rust (see B).
 
-### B. From source (needs Rust ≥ 1.88)
+### B. From source (needs Rust ≥ 1.89)
 
 ```sh
 uv add --dev "dikt-cli @ git+https://github.com/dark-neonus/dikt"
@@ -111,9 +111,9 @@ against `SHA256SUMS`, and put `dikt` somewhere on your `PATH`:
 
 ```sh
 # Linux x86_64 (static musl build)
-curl -LO https://github.com/dark-neonus/dikt/releases/download/v0.1.0/dikt-v0.1.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf dikt-v0.1.0-x86_64-unknown-linux-musl.tar.gz
-install dikt-v0.1.0-x86_64-unknown-linux-musl/dikt ~/.local/bin/
+curl -LO https://github.com/dark-neonus/dikt/releases/download/v1.0.0/dikt-v1.0.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf dikt-v1.0.0-x86_64-unknown-linux-musl.tar.gz
+install dikt-v1.0.0-x86_64-unknown-linux-musl/dikt ~/.local/bin/
 ```
 
 Other targets: `aarch64-unknown-linux-musl`, `x86_64-apple-darwin`,
@@ -474,6 +474,88 @@ Use `rejected` for proposals that were turned down. The record of why is still v
 
 ## 9. Finding things
 
+Use `dikt search` to answer a question and `dikt list` to go through records in order.
+
+### Search
+
+```console
+$ dikt search "why is the food bowl in the kitchen?" --limit 1
+1.00 strong  D-f81a1e95 [accepted decision] Move the cat food bowl to the kitchen
+    dikt/decisions/D-f81a1e95-move-the-cat-food-bowl-to-the-kitchen.md > Context
+    The food bowl in the living room made a mess.
+4 more; use --limit to see them
+```
+
+Each result shows a score from 0 to 1, a label, the ID, status, type and title, then the file, the
+section and a snippet. (This section uses the records from the
+[README example](../README.md#example-two-agent-chats).)
+
+| Label | Meaning |
+|---|---|
+| `exact` | The question is this item's ID or title |
+| `strong` | Very likely about your question |
+| `related` | Possibly useful |
+| `weak` | Probably unrelated, shown because nothing better was found |
+
+When nothing fits, the answer starts with `No good match. Closest:`. Labels are estimates, so read
+the record before relying on it. Whole questions work better than one or two general words.
+Superseded, rejected, outdated and dropped records rank lower, and a replacement always comes
+before the record it replaced.
+
+**Turn on search by meaning** once per computer:
+
+```sh
+dikt index setup      # downloads 135 MB, then builds the index
+```
+
+Without it, search finds only the words you typed and their forms, and says so. With it, a question
+can use other words or the other language: `dikt search "що любить мій кіт?"` finds the English
+record "Cat likes the color pink". The model runs on your CPU, and nothing is sent anywhere. For a
+computer without internet access, copy `model.onnx` and `tokenizer.json` from another one
+(`dikt index status` shows the folder) and run `dikt index setup --from FOLDER`.
+
+| Filter | Meaning |
+|---|---|
+| `--type decision --type knowledge` | Any of these types |
+| `--status todo --status in_progress` | Any of these statuses |
+| `--tag cat --tag feeding` | All of these tags |
+| `--author "Alex Morgan"` | Created by this author (exact match) |
+| `--created-after`, `--created-before`, `--updated-after`, `--updated-before`, `--due-after`, `--due-before` | Dates as `YYYY-MM-DD`, inclusive |
+| `--based-on K-4aff87c2`, `--related K-4aff87c2` | Decisions using this evidence; items referring to it |
+| `--where priority=1` | Any other metadata field; `revisit=null` finds empty ones |
+| `--limit 20`, `--json` | More results; JSON for scripts |
+
+**The index looks after itself.** Each search first picks up new, changed and deleted files. If more
+than a few items are new, for example after a large `git pull`, search tells you to run
+`dikt index build`. The index is in `dikt/.dikt-index/`, which Git ignores. You can delete it at any
+time.
+
+To use keywords only in a project, set `semantic = false` under `[search]` in `dikt/dikt.toml`.
+
+### Documents
+
+`--in docs` searches `context/`, `docs/`, `guides/`, `procedures/` and `tools/` instead of items.
+Set `reports = true` under `[docs]` in `dikt.toml` to include reports.
+
+Convert other files to Markdown first:
+
+```console
+$ dikt convert bridges.pdf
+docs/bridges.md: converted from bridges.pdf
+$ dikt search "how long is the longest bridge?" --in docs --limit 1
+0.90 strong  bridges
+    dikt/docs/bridges.md > bridges
+    Мости міста Пішохідний міст відремонтують навесні. Cost & schedule < 90 days.  Перевірити опори Bridge Length Рибальський 428
+3 more; use --limit to see them
+```
+
+PDF, DOCX, PPTX, XLSX, XLS and CSV work directly; DOC needs LibreOffice. Only text is taken: no
+images, and scanned pages give an error because there is no OCR. The original remains the source of
+truth. Run the same command again after it changes. If you edited the Markdown by hand, dikt keeps
+your version unless you add `--force`.
+
+### List
+
 ```console
 $ dikt list                                   # everything, oldest first, 20 per page
 T-962f5dff [done] Add CSV export
@@ -517,9 +599,7 @@ $ dikt get D-519ccede --full             # one item, everything
 $ dikt get D-519ccede --json --full      # one item as JSON, body included
 ```
 
-There is no relevance ranking: results are listed oldest first (IDs are
-hashes and carry no order). `list` only
-searches items, so use `grep` for `context/`, `guides/`, `procedures/` and so on.
+`list` shows the oldest items first (IDs are hashes and carry no order).
 
 ---
 
@@ -654,7 +734,7 @@ If it doesn't, the harness didn't load the instructions. Attach
 
 ### What good agent behavior looks like
 
-- It searches first (`dikt list --query ...`) and cites IDs it relied on.
+- It searches first (`dikt search "..."`) and cites IDs it relied on.
 - It saves only verified, reusable facts and real choices, and says nothing
   was worth saving when that's the case.
 - It never marks a decision `accepted` without your explicit approval.
@@ -757,6 +837,9 @@ T-459eaace [todo] Cache API responses
 | `missing or self reference X` | An ID in links/evidence doesn't exist. Check for typos. |
 | `Refusing to overwrite report without unique ordered generation markers` | Restore the `<!-- dikt:generated:start/end -->` markers in that report. |
 | `the argument '--add-check' cannot be used multiple times` | One checklist item per `update` call. |
+| `Keyword-only search: run dikt index setup ...` | Not an error. Install the model once to search by meaning. |
+| Search results look wrong or the index is damaged | Delete `dikt/.dikt-index/`, then run `dikt index build`. Your records are not affected. |
+| `no text found (a scanned document or images only?)` | `dikt convert` has no OCR. Run the file through an OCR tool first. |
 | `uv add dikt` installed something odd | That's the unrelated PyPI package. Remove it and install `dikt-cli` as in [Install](#install). |
 
 ---
@@ -771,6 +854,10 @@ uv run dikt validate
 uv run dikt init --refresh      # update managed docs and skills
 git diff                        # review what changed
 ```
+
+**From 0.2.0:** your items, commands and settings work unchanged. Run
+`init --refresh` so that agents use `dikt search`, and `dikt index setup` once
+per computer for search by meaning. `dikt changelog` shows what is new.
 
 **From 0.1.0:** existing items keep their sequential IDs (`T-00001`) and
 need no migration; they simply have no `author`. New items get hash IDs and an
@@ -799,7 +886,8 @@ delete `.claude/skills/dikt*`, `.github/skills/dikt*`,
 | `dikt init [PATH] [--agents ...] [--refresh] [--command CMD]` | Set up or refresh a project |
 | `dikt add TYPE --title T --tag TAG [...]` | Create an item; prints its ID |
 | `dikt get ID [--full\|--fields a,b] [--json] [--skip-invalid]` | Read one item |
-| `dikt list [filters] [--full\|--fields a,b] [--json] [--limit N --offset N]` | Search and filter |
+| `dikt search QUESTION [--in docs] [filters] [--limit N] [--json]` | Best matches first |
+| `dikt list [filters] [--full\|--fields a,b] [--json] [--limit N --offset N]` | List and filter, oldest first |
 | `dikt update ID [--title --status --priority --due --add-tag --rm-tag --link K=V --add-check --check N --uncheck N --set F=V]` | Change metadata |
 | `dikt edit ID --section NAME (--text T \| --file F)` | Replace a body section |
 | `dikt log ID TEXT` | Append a log note |
@@ -809,6 +897,11 @@ delete `.claude/skills/dikt*`, `.github/skills/dikt*`,
 | `dikt report [today\|yesterday\|YYYY-MM-DD\|week] [--date D]` | Save a report |
 | `dikt backlog` | Rebuild `Backlog.md` |
 | `dikt validate` | Strict check of the whole collection |
+| `dikt convert FILE [--name NAME] [--force]` | PDF, Office or CSV text → Markdown in `docs/` |
+| `dikt index setup [--from FOLDER]` | Install the semantic model, once per computer |
+| `dikt index build`, `dikt index status` | Update or inspect the search index |
+| `dikt changelog` | What changed in each version |
+| `dikt meow` | A cat |
 
 `dikt <command> --help` shows every option. The global `--root PATH` (or
 `DIKT_ROOT`) must come before the command. Errors exit with code 2 and an
@@ -848,7 +941,8 @@ append-only, through `log` and automatic entries.
 
 ### Limits
 
-- Search is substring matching, listed oldest first; there is no ranking or index.
+- Search can miss or mislabel records; see the [benchmark](BENCHMARK.md). It is tuned for English and Ukrainian.
+- The semantic model runs on the CPU only.
 - Multi-file writes roll back on ordinary errors but are not crash-atomic.
 - There is no delete command and no schema migration command.
 - Tag relevance is your (or your agent's) judgment; validation checks only

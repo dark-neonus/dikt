@@ -4,6 +4,7 @@ schema_version = 1
 # Settings for `dikt search`. Remove the leading # to change a default.
 # [search]
 # semantic = true    # false: keyword search only, the model is never used
+# threads = 4        # processor threads for search and indexing; default: half of the logical cores
 #
 # [docs]
 # reports = false    # true: include reports/ in `dikt search --in docs`

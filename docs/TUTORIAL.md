@@ -530,12 +530,26 @@ than a few items are new, for example after a large `git pull`, search tells you
 `dikt index build`. The index is in `dikt/.dikt-index/`, which Git ignores. You can delete it at any
 time.
 
+**Processor use.** Search and indexing use half of the logical cores, so the computer stays usable
+while a large index is built. To change that, in order of priority:
+
+1. `--threads N` for one command: `dikt index build --threads 2` (also for `search` and `index setup`)
+2. The environment variable `RAYON_NUM_THREADS`
+3. `threads = N` under `[search]` in `dikt/dikt.toml`, for the whole project
+
+`N` is from 1 to 256. `dikt index status` shows the number in use. Results are the same for any
+number.
+
 To use keywords only in a project, set `semantic = false` under `[search]` in `dikt/dikt.toml`.
 
 ### Documents
 
 `--in docs` searches `context/`, `docs/`, `guides/`, `procedures/` and `tools/` instead of items.
 Set `reports = true` under `[docs]` in `dikt.toml` to include reports.
+
+Images and other files embedded in Markdown (`data:image/png;base64,...`, common in Google Docs
+exports) are left out of the index. Their alt texts and the text around them can be found, and your
+files are not changed.
 
 Convert other files to Markdown first:
 
@@ -846,14 +860,33 @@ T-459eaace [todo] Cache API responses
 
 ## 16. Upgrading and uninstalling
 
-Upgrade:
+`dikt how-to-update` prints these steps for the way your copy was installed. It changes nothing and
+works offline.
+
+**1. Update dikt**, the way you installed it:
+
+| Installed as | Command |
+|---|---|
+| Dependency of a uv project, from PyPI or from source | `uv add --dev dikt-cli --upgrade` |
+| Global tool | `uv tool upgrade dikt-cli` |
+| `uvx` | `uvx --from dikt-cli@latest dikt --version` |
+| `cargo install` | `cargo install --git https://github.com/dark-neonus/dikt` |
+| Standalone binary | Download the new version from <https://github.com/dark-neonus/dikt/releases> and replace the old file |
+
+If a uv project stays on the old version, its `pyproject.toml` limits it: run
+`uv add --dev "dikt-cli>=1.0.1" --upgrade`. If uv finds nothing to upgrade for a global tool,
+run `uv tool install dikt-cli@latest`.
+
+**2. Commit your work, then run this in every project** (without `uv run` for a global `dikt`):
 
 ```sh
-uv add --dev dikt-cli --upgrade # project install (A); global: uv tool upgrade dikt-cli
-uv run dikt validate
-uv run dikt init --refresh      # update managed docs and skills
-git diff                        # review what changed
+uv run dikt validate          # check your items
+uv run dikt init --refresh    # update dikt's own docs and agent skills
+git diff                      # review what changed
+uv run dikt changelog         # see what is new
 ```
+
+**From 1.0.0:** nothing else to do. The search index updates itself.
 
 **From 0.2.0:** your items, commands and settings work unchanged. Run
 `init --refresh` so that agents use `dikt search`, and `dikt index setup` once
@@ -886,7 +919,7 @@ delete `.claude/skills/dikt*`, `.github/skills/dikt*`,
 | `dikt init [PATH] [--agents ...] [--refresh] [--command CMD]` | Set up or refresh a project |
 | `dikt add TYPE --title T --tag TAG [...]` | Create an item; prints its ID |
 | `dikt get ID [--full\|--fields a,b] [--json] [--skip-invalid]` | Read one item |
-| `dikt search QUESTION [--in docs] [filters] [--limit N] [--json]` | Best matches first |
+| `dikt search QUESTION [--in docs] [filters] [--limit N] [--threads N] [--json]` | Best matches first |
 | `dikt list [filters] [--full\|--fields a,b] [--json] [--limit N --offset N]` | List and filter, oldest first |
 | `dikt update ID [--title --status --priority --due --add-tag --rm-tag --link K=V --add-check --check N --uncheck N --set F=V]` | Change metadata |
 | `dikt edit ID --section NAME (--text T \| --file F)` | Replace a body section |
@@ -900,6 +933,7 @@ delete `.claude/skills/dikt*`, `.github/skills/dikt*`,
 | `dikt convert FILE [--name NAME] [--force]` | PDF, Office or CSV text → Markdown in `docs/` |
 | `dikt index setup [--from FOLDER]` | Install the semantic model, once per computer |
 | `dikt index build`, `dikt index status` | Update or inspect the search index |
+| `dikt how-to-update` | How to update dikt, step by step; only prints instructions |
 | `dikt changelog` | What changed in each version |
 | `dikt meow` | A cat |
 

@@ -18,11 +18,14 @@ use crate::error::{Error, Result};
 use crate::model::{self, DIMENSIONS, Model};
 use crate::setup::{self, MODEL};
 use crate::store::{Item, KINDS, Store, directory, join_relative, parse_item_text, sections};
-use crate::text::{self, CHUNK, fragments, term, words};
+use crate::text::{self, CHUNK, fragments, term, without_embedded_files, words};
 
 pub const FOLDER: &str = ".dikt-index";
-/// Bump whenever chunking, terms or the stored layout change: old indexes are then rebuilt.
-const FORMAT: u32 = 1;
+/// Bump whenever chunking, terms or the layout of `chunks.bin` change: it is then rebuilt.
+const CHUNKS_FORMAT: u32 = 2;
+/// Bump whenever the layout of `vectors.bin` changes. Vectors are named by the text they stand
+/// for, so they stay valid when chunking changes, and need not be computed again.
+const VECTORS_FORMAT: u32 = 1;
 const MAGIC: &[u8; 8] = b"DIKTIDX\n";
 const TITLE_WEIGHT: u16 = 3;
 const TAG_WEIGHT: u16 = 2;
@@ -446,7 +449,8 @@ fn item_document(
     check(&item, &document.path)?;
     let mut parts = Vec::new();
     for (section, (start, end)) in sections(&item.body)? {
-        let content = item.body[start..end].trim();
+        let content = without_embedded_files(&item.body[start..end]);
+        let content = content.trim();
         let text = if section == "Log" {
             notes(content)
         } else {
@@ -462,6 +466,7 @@ fn item_document(
 }
 
 fn push(parts: &mut Vec<Part>, section: String, text: String) {
+    let text = without_embedded_files(&text).into_owned();
     if !text.trim().is_empty() {
         parts.push(Part { section, text });
     }
@@ -511,6 +516,7 @@ fn details(metadata: &Map<String, Value>) -> String {
 fn doc_document(document: &mut Document, bytes: Vec<u8>) -> Result<()> {
     let text = utf8(bytes)?;
     let (header, body) = front_matter(&text);
+    let body = without_embedded_files(body);
     document.origin = header
         .get("source")
         .zip(header.get("source_sha256"))
@@ -664,16 +670,16 @@ fn passage(title: &str, parts: &[Part]) -> String {
 
 // ---------------------------------------------------------------- files on disk
 
-fn header(kind: &str) -> Vec<u8> {
+fn header(kind: &str, format: u32) -> Vec<u8> {
     let mut header = MAGIC.to_vec();
-    header.extend(FORMAT.to_le_bytes());
+    header.extend(format.to_le_bytes());
     header.extend(&hash(kind.as_bytes())[..12]);
     header
 }
 
 fn read(path: &Path) -> Option<Stored> {
     let bytes = fs::read(path).ok()?;
-    let rest = bytes.strip_prefix(header("chunks").as_slice())?;
+    let rest = bytes.strip_prefix(header("chunks", CHUNKS_FORMAT).as_slice())?;
     let (checksum, payload) = rest.split_at_checked(4)?;
     if crc32fast::hash(payload).to_le_bytes() != checksum {
         return None;
@@ -683,7 +689,7 @@ fn read(path: &Path) -> Option<Stored> {
 
 fn write(path: &Path, stored: &Stored) -> Result<()> {
     let payload = postcard::to_stdvec(stored).map_err(|error| Error(error.to_string()))?;
-    let mut bytes = header("chunks");
+    let mut bytes = header("chunks", CHUNKS_FORMAT);
     bytes.extend(crc32fast::hash(&payload).to_le_bytes());
     bytes.extend(payload);
     replace(path, &bytes)
@@ -732,7 +738,7 @@ impl Vectors {
         let Ok(bytes) = fs::read(path) else {
             return result;
         };
-        let Some(records) = bytes.strip_prefix(header(MODEL).as_slice()) else {
+        let Some(records) = bytes.strip_prefix(header(MODEL, VECTORS_FORMAT).as_slice()) else {
             return result;
         };
         // An unfinished or damaged record is left out and embedded again.
@@ -755,7 +761,7 @@ impl Vectors {
     fn compact(&mut self, path: &Path, used: impl Iterator<Item = Key>) -> Result<()> {
         let used: HashSet<Key> = used.collect();
         let mut kept = Vectors::default();
-        let mut bytes = header(MODEL);
+        let mut bytes = header(MODEL, VECTORS_FORMAT);
         for key in &used {
             if let Some(vector) = self.get(key) {
                 bytes.extend(record(key, vector));
@@ -781,7 +787,7 @@ fn record(key: &Key, vector: &[f32]) -> Vec<u8> {
 
 /// Add records at the end. The caller holds the lock.
 fn append(path: &Path, fresh: &[(Key, Vec<f32>)]) -> Result<()> {
-    let expected = header(MODEL);
+    let expected = header(MODEL, VECTORS_FORMAT);
     let mut file = OpenOptions::new()
         .create(true)
         .truncate(false)

@@ -2,6 +2,25 @@
 
 All notable changes to dikt. `dikt changelog` prints this file.
 
+## 1.0.1 (2026-12-25)
+
+### Added
+
+- `dikt how-to-update` prints the steps to update dikt for the way it was installed.
+- `--threads N` for `search`, `index setup` and `index build`, and `threads` under `[search]` in
+  `dikt.toml`. `dikt index status` shows the number in use.
+
+### Changed
+
+- Search and indexing use half of the logical cores instead of all of them.
+
+### Fixed
+
+- Images and other files embedded in Markdown (`data:image/png;base64,...`) are no longer indexed
+  as text. They slowed indexing down and appeared as search results. Existing indexes update
+  themselves, and only changed parts are processed again.
+- Search snippets stay short when a file contains long unbroken text.
+
 ## 1.0.0 (2026-12-24)
 
 Search that understands questions, in English and Ukrainian.

@@ -45,6 +45,7 @@ an example ID points at the intended record.
 | `dikt index setup` | Install the semantic model (once per computer) and build the index |
 | `dikt index build` / `status` | Update or inspect the search index |
 | `dikt convert FILE` | Extract the text of an office file or PDF into docs/ |
+| `dikt how-to-update` | Print how to update dikt, step by step |
 | `dikt changelog` | What changed in each dikt version |
 | `dikt init --refresh` | Update dikt-managed docs and skills |
 

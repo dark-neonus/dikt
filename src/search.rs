@@ -492,9 +492,12 @@ impl Ranker {
     }
 }
 
-/// About 30 words around the densest group of matching words, on one line.
+/// About 30 words around the densest group of matching words, on one line. Long unbroken text,
+/// such as minified code, is shortened.
 fn snippet(text: &str, mentions: impl Fn(&str) -> bool) -> String {
     const LENGTH: usize = 30;
+    const LONGEST_WORD: usize = 80;
+    const LONGEST: usize = 500;
     let tokens: Vec<&str> = text.split_whitespace().collect();
     let hits: Vec<bool> = tokens
         .iter()
@@ -520,11 +523,24 @@ fn snippet(text: &str, mentions: impl Fn(&str) -> bool) -> String {
             .min(start + hits[start..].iter().position(|hit| *hit).unwrap_or(0));
         start = start.saturating_sub(5).min(last);
     }
-    let end = (start + LENGTH).min(tokens.len());
+    let mut quote = String::new();
+    let mut end = start;
+    let mut length = 0;
+    while end < (start + LENGTH).min(tokens.len()) && length < LONGEST {
+        if end > start {
+            quote.push(' ');
+        }
+        match tokens[end].char_indices().nth(LONGEST_WORD) {
+            Some((cut, _)) => quote.extend([&tokens[end][..cut], "…"]),
+            None => quote.push_str(tokens[end]),
+        }
+        length += tokens[end].chars().count().min(LONGEST_WORD) + 1;
+        end += 1;
+    }
     format!(
         "{}{}{}",
         if start > 0 { "… " } else { "" },
-        tokens[start..end].join(" "),
+        quote,
         if end < tokens.len() { " …" } else { "" }
     )
 }

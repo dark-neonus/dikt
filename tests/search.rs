@@ -884,7 +884,292 @@ fn changelog_and_cat_need_no_collection() {
     assert_eq!(run("meow"), "  ^~^  ,\n ('Y') )\n /   \\/\n(\\|||/) meow\n");
 }
 
+const IMAGE_NOTE: &str =
+    "# Camera notes\n\n## Tile size\n\nThe tile side equals two flight altitudes.\n\n";
+
+/// Base64 of 40 KB that look random, as in a real image.
+fn image() -> String {
+    let mut state = 1u32;
+    let characters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let random = (0..53_336).map(|_| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        characters[(state >> 26) as usize] as char
+    });
+    format!("iVBORw0KGgo{}", random.collect::<String>())
+}
+
+/// Parts in an index, from `dikt index status`.
+fn parts(project: &Project, corpus: &str) -> usize {
+    let status = project.ok(&["index", "status"]);
+    let line = status
+        .lines()
+        .find(|line| line.starts_with(corpus))
+        .unwrap();
+    let before = line.split(" parts not embedded").next().unwrap();
+    before.rsplit(' ').next().unwrap().parse().unwrap()
+}
+
+/// An idea with a text too long for a command line on Windows.
+fn add_long(project: &Project, title: &str, text: &str) -> String {
+    let id = project.add("idea", title, "", &[]);
+    let file = project.dir.path().join("text.md");
+    fs::write(&file, text).unwrap();
+    let file = file.to_str().unwrap();
+    project.ok(&["edit", &id, "--section", "Description", "--file", file]);
+    id
+}
+
+fn image_forms() -> [String; 4] {
+    let image = image();
+    [
+        format!("![][image1]\n\n[image1]: <data:image/png;base64,{image}>\n"),
+        format!("![][image1]\n\n[image1]: data:image/jpeg;base64,{image}\n"),
+        format!("![wiring diagram](data:image/svg+xml;base64,{image})\n\nLens cleaned weekly.\n"),
+        format!(
+            "<img alt=\"wiring diagram\" src=\"data:image/png;base64,{image}\">\n\nLens cleaned weekly.\n"
+        ),
+    ]
+}
+
+#[test]
+fn embedded_images_are_not_indexed() {
+    let project = &Project::new();
+    for (number, form) in image_forms().iter().enumerate() {
+        let id = add_long(
+            project,
+            &format!("Camera idea {number}"),
+            &format!("Two altitudes.\n\n{form}"),
+        );
+        let path = project.root().join("context/camera.md");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let note = format!("{IMAGE_NOTE}{form}");
+        fs::write(&path, &note).unwrap();
+        let item = fs::read(project.file(&id)).unwrap();
+        project.ok(&["index", "build"]);
+        assert_eq!(parts(project, "docs"), 1, "form {number}");
+        assert_eq!(parts(project, "items"), number + 1, "form {number}");
+        for question in [
+            "what is the camera battery capacity?",
+            "xK9 qZ7",
+            "tile size",
+            "wiring diagram",
+            "weekly lens",
+        ] {
+            for corpus in ["docs", "items"] {
+                let found = project.search(&[question, "--in", corpus]);
+                for row in found["results"].as_array().unwrap() {
+                    let snippet = row["snippet"].as_str().unwrap();
+                    assert!(
+                        snippet.chars().count() < 200 && !snippet.contains("base64"),
+                        "{snippet}"
+                    );
+                }
+                let answered = match question {
+                    "xK9 qZ7" => false,
+                    "tile size" if corpus == "docs" => true,
+                    "wiring diagram" | "weekly lens" if number >= 2 => true,
+                    _ => continue,
+                };
+                assert_eq!(
+                    found["good_match"], answered,
+                    "form {number}: {question} in {corpus}"
+                );
+            }
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), note);
+        assert_eq!(fs::read(project.file(&id)).unwrap(), item);
+    }
+}
+
+#[test]
+fn snippets_stay_short_without_word_boundaries() {
+    let project = Project::new();
+    project.add(
+        "task",
+        "Fix the script",
+        &format!("wombat {}", format!("{} ", "x9".repeat(300)).repeat(40)),
+        &[],
+    );
+    let found = project.search(&["wombat"]);
+    let snippet = found["results"][0]["snippet"].as_str().unwrap();
+    assert!(
+        snippet.contains("wombat") && snippet.chars().count() < 620,
+        "{snippet}"
+    );
+}
+
+#[test]
+fn the_number_of_threads_can_be_chosen() {
+    let project = Project::new();
+    project.add("task", "Feed the cat", "Evening.", &[]);
+    let status = |args: &[&str], variable: Option<&str>| {
+        let mut command = project.command(&[&["index", "status"], args].concat());
+        command.env_remove("RAYON_NUM_THREADS");
+        command.envs(variable.map(|value| ("RAYON_NUM_THREADS", value)));
+        let output = String::from_utf8(command.output().unwrap().stdout).unwrap();
+        output.lines().last().unwrap_or_default().to_string()
+    };
+    let cores = std::thread::available_parallelism().unwrap().get();
+    let half = format!(
+        "Threads: {} (half of {cores} logical cores)",
+        (cores / 2).max(1)
+    );
+    assert_eq!(status(&[], None), half);
+    assert_eq!(status(&[], Some("0")), half);
+    fs::write(project.root().join("dikt.toml"), "[search]\nthreads = 3\n").unwrap();
+    assert_eq!(status(&[], None), "Threads: 3 (dikt.toml)");
+    assert_eq!(status(&[], Some("5")), "Threads: 5 (RAYON_NUM_THREADS)");
+    assert_eq!(
+        status(&["--threads", "2"], Some("5")),
+        "Threads: 2 (--threads)"
+    );
+
+    for args in [["search", "cat"], ["index", "build"], ["index", "setup"]] {
+        for bad in ["0", "-1", "many", "257"] {
+            let output = project.run(&[&args[..], &[&format!("--threads={bad}")]].concat());
+            assert_eq!(output.code, 2, "{args:?} {bad}");
+            assert!(output.err.contains("--threads"), "{}", output.err);
+        }
+        let help = project.ok(&[&args[..], &["--help"]].concat());
+        assert!(help.contains("--threads <N>") && help.contains("half of the logical cores"));
+    }
+    for bad in ["0", "257", "-1", "\"all\""] {
+        fs::write(
+            project.root().join("dikt.toml"),
+            format!("[search]\nthreads = {bad}\n"),
+        )
+        .unwrap();
+        let output = project.run(&["search", "cat"]);
+        assert_eq!(output.code, 2);
+        assert!(
+            output.err.contains("dikt.toml") && output.err.contains("threads"),
+            "{}",
+            output.err
+        );
+    }
+}
+
+#[test]
+fn how_to_update_needs_no_collection_and_changes_nothing() {
+    let folder = TempDir::new().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_dikt"))
+        .current_dir(folder.path())
+        .env_remove("DIKT_ROOT")
+        .arg("how-to-update")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with(&format!("dikt {}, ", env!("CARGO_PKG_VERSION"))));
+    // A test build is not a known kind of installation, so every one is listed.
+    for method in [
+        "uv add --dev",
+        "uv tool upgrade",
+        "uvx",
+        "cargo install",
+        "releases",
+    ] {
+        assert!(text.contains(method), "{method}: {text}");
+    }
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+}
+
 // ------------------------------------------------------------ with the semantic model
+
+#[test]
+fn embedded_images_change_no_semantic_result() {
+    let Some(project) = Project::semantic() else {
+        return;
+    };
+    let data = image();
+    for form in image_forms() {
+        let results = |form: &str| {
+            for folder in ["ideas", "context", ".dikt-index"] {
+                let _ = fs::remove_dir_all(project.root().join(folder));
+            }
+            add_long(
+                &project,
+                "Camera idea",
+                &format!("Two altitudes.\n\n{form}"),
+            );
+            fs::create_dir_all(project.root().join("context")).unwrap();
+            fs::write(
+                project.root().join("context/camera.md"),
+                format!("{IMAGE_NOTE}{form}"),
+            )
+            .unwrap();
+            let mut rows = Vec::new();
+            for question in [
+                "what is the camera battery capacity?",
+                "xK9 qZ7",
+                "tile size",
+                "wiring diagram",
+            ] {
+                for corpus in ["docs", "items"] {
+                    let found = project.search(&[question, "--in", corpus]);
+                    let row = &found["results"][0];
+                    assert_eq!(found["mode"], "hybrid");
+                    let kept =
+                        ["score", "label", "section", "snippet"].map(|name| row[name].clone());
+                    rows.push((question, corpus, found["good_match"].clone(), kept));
+                }
+            }
+            rows
+        };
+        let with = results(&form);
+        // The same text, with the address of the image empty or its definition absent.
+        let without = match form.find("\n[image1]: ") {
+            Some(definition) => form[..definition].to_string(),
+            None => {
+                let start = form.find("data:").unwrap();
+                let end = form.find(&data).unwrap() + data.len();
+                format!("{}{}", &form[..start], &form[end..])
+            }
+        };
+        assert_eq!(with, results(&without));
+        for (question, corpus, good, _) in with {
+            if corpus == "docs" {
+                assert_eq!(
+                    good,
+                    question == "tile size" || form.contains(question),
+                    "{question}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn results_do_not_depend_on_the_number_of_threads() {
+    let Some(project) = Project::semantic() else {
+        return;
+    };
+    for number in 0..30 {
+        project.add(
+            "task",
+            &format!("Chore {number}"),
+            &format!("Water plant {number} and wash the dishes."),
+            &[],
+        );
+    }
+    let run = |threads: &str| {
+        let _ = fs::remove_dir_all(project.root().join(".dikt-index"));
+        project.ok(&["index", "build", "--threads", threads]);
+        project.ok(&[
+            "search",
+            "looking after flowers",
+            "--limit",
+            "30",
+            "--json",
+            "--threads",
+            threads,
+        ])
+    };
+    let one = run("1");
+    assert!(one.contains("\"hybrid\""));
+    assert_eq!(run("4"), one);
+    assert_eq!(run("7"), one);
+}
 
 #[test]
 fn semantic_search_finds_items_without_shared_words() {

@@ -1,5 +1,7 @@
 //! Turning text into searchable terms and chunks.
 
+use std::borrow::Cow;
+
 use unicode_normalization::UnicodeNormalization;
 
 /// Words of a text: lowercase, compatibility-normalised, apostrophes inside words dropped
@@ -84,6 +86,107 @@ pub fn term(text: &str) -> u32 {
     })
 }
 
+/// Markdown without the contents of embedded files (`data:image/png;base64,...`), which are not
+/// text anyone wrote. Alt texts, titles and everything around them stay.
+pub fn without_embedded_files(text: &str) -> Cow<'_, str> {
+    /// Shorter ones are examples in prose or code, not files.
+    const SHORTEST: usize = 40;
+    let lower = text.to_ascii_lowercase();
+    let mut result = String::new();
+    let mut kept = 0;
+    let mut position = 0;
+    while let Some(found) = lower[position..].find("data:") {
+        let start = position + found;
+        position = start + "data:".len();
+        let before = text[..start].chars().next_back();
+        if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '-' | '_')) {
+            continue;
+        }
+        // Media type and parameters, up to the comma.
+        let head = lower[position..]
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || b"/+.-_;=".contains(b))
+            .count();
+        let media = &lower[position..position + head];
+        let base64 = media.ends_with(";base64");
+        if !(media.contains('/') || base64) || !lower[position + head..].starts_with(',') {
+            continue;
+        }
+        let payload = position + head + 1;
+        let length = payload_length(&text[payload..], before, base64);
+        let line = text[..start].rfind('\n').map_or(0, |newline| newline + 1);
+        let label = text[line..start].trim_end_matches('<').trim_end();
+        let definition =
+            label.ends_with("]:") && label.trim_start_matches([' ', '\t', '>']).starts_with('[');
+        if length == 0 || (length < SHORTEST && !definition) {
+            continue;
+        }
+        let end = payload + length;
+        position = end;
+        if definition {
+            result.push_str(&text[kept..line.max(kept)]);
+            kept = end + usize::from(before == Some('<') && text[end..].starts_with('>'));
+        } else {
+            // In running text, "data:image/png;base64," still says what was there.
+            let cut = match before {
+                Some('(' | '<' | '"' | '\'') => start,
+                _ => payload,
+            };
+            result.push_str(&text[kept..cut]);
+            kept = end;
+        }
+    }
+    if kept == 0 {
+        return Cow::Borrowed(text);
+    }
+    result.push_str(&text[kept..]);
+    Cow::Owned(result)
+}
+
+/// Bytes of the data at the start of `text`, given the character in front of the `data:` address.
+fn payload_length(text: &str, before: Option<char>, base64: bool) -> usize {
+    if text.starts_with(char::is_whitespace) {
+        return 0;
+    }
+    let close = match before {
+        Some('<') => Some('>'),
+        Some(quote @ ('"' | '\'')) => Some(quote),
+        _ => None,
+    };
+    let closed = close
+        .and_then(|close| text.find(close))
+        .filter(|end| !text[..*end].contains("\n\n"));
+    if base64 {
+        let data = |c: char| c.is_ascii_alphanumeric() || "+/=-_%".contains(c);
+        // Between quotes, long data may be wrapped over several lines.
+        return match closed {
+            Some(end)
+                if text[..end]
+                    .chars()
+                    .all(|c| data(c) || c.is_ascii_whitespace()) =>
+            {
+                end
+            }
+            _ => text.find(|c| !data(c)).unwrap_or(text.len()),
+        };
+    }
+    if let Some(end) = closed {
+        return end;
+    }
+    // Unquoted: up to a space, or the bracket that closes a Markdown image or a CSS url().
+    let word = text.find(char::is_whitespace).unwrap_or(text.len());
+    let mut open = 0;
+    for (index, character) in text[..word].char_indices() {
+        match character {
+            '(' => open += 1,
+            ')' if open == 0 => return index,
+            ')' => open -= 1,
+            _ => {}
+        }
+    }
+    word
+}
+
 /// Longest text of one chunk, in characters. Leaves the model (512 tokens) room to read
 /// all of it, in Ukrainian too.
 pub const CHUNK: usize = 1200;
@@ -140,6 +243,88 @@ mod tests {
         assert_eq!(shared("миску", "миска"), 3);
         assert_eq!(shared("миску", "кухня"), 0);
         assert!(fragments("no").is_empty());
+    }
+
+    #[test]
+    fn embedded_files_are_removed_and_the_text_around_them_stays() {
+        let data = "iVBORw0KGgo+/AAA".repeat(20) + "==";
+        let check = |markdown: String, expected: &str| {
+            let markdown = markdown.replace("DATA", &data);
+            assert_eq!(
+                without_embedded_files(&markdown),
+                expected,
+                "{markdown:.90}"
+            );
+        };
+        let same = |markdown: &str| check(markdown.into(), markdown);
+        for kind in [
+            "image/png",
+            "image/jpeg",
+            "image/svg+xml",
+            "IMAGE/PNG",
+            "font/woff2;charset=x",
+        ] {
+            check(
+                format!("a\n\n[image1]: <data:{kind};base64,DATA>\n\nb"),
+                "a\n\n\n\nb",
+            );
+            check(format!("a\n[image1]: data:{kind};base64,DATA\nb"), "a\n\nb");
+            check(
+                format!("See ![the plot](data:{kind};base64,DATA) here"),
+                "See ![the plot]() here",
+            );
+            check(
+                format!("<img alt=\"plot\" src=\"data:{kind};base64,DATA\" width=5>"),
+                "<img alt=\"plot\" src=\"\" width=5>",
+            );
+        }
+        check(
+            "![x](<data:image/png;base64,DATA> \"Title\")".into(),
+            "![x](<> \"Title\")",
+        );
+        check(
+            "> [a]: <data:image/gif;base64,DATA> \"Title\"\nb".into(),
+            " \"Title\"\nb",
+        );
+        check("[a]: data:image/gif;base64,R0lGOD\nb".into(), "\nb");
+        check(
+            "[a]: <data:image/png;base64,DATA>\n[b]: <data:image/png;base64,DATA>\nc".into(),
+            "\n\nc",
+        );
+        check(
+            "![x](data:image/png;base64,DATA)![y](data:image/png;base64,DATA)".into(),
+            "![x]()![y]()",
+        );
+        check(
+            "<img src='data:image/png;base64,DATA\n  DATA'>".into(),
+            "<img src=''>",
+        );
+        check(
+            "cut off data:image/png;base64,DATA".into(),
+            "cut off data:image/png;base64,",
+        );
+        let svg = "%3Csvg xmlns='http://www.w3.org/2000/svg' width='9'%3E%3C/svg%3E";
+        check(
+            format!("<img src=\"data:image/svg+xml,{svg}\"> кіт"),
+            "<img src=\"\"> кіт",
+        );
+        let svg = svg.replace(' ', "%20");
+        check(
+            format!("![x](data:image/svg+xml;utf8,{svg}(1)) кіт"),
+            "![x]() кіт",
+        );
+
+        same("");
+        same(
+            "The data: 5, 6 and 7. Metadata:image/png;base64, is a prefix; so is data:image/png;base64, and more.",
+        );
+        same(
+            "Use `data:image/png;base64,...` or \"data:text/plain,hello world\" to embed. Базові дані base64.",
+        );
+        same(
+            "[data]: https://example.com/data:image\n[1]: see data:, or data:text/html, then a very long explanation follows here",
+        );
+        same(&"data:".repeat(50));
     }
 
     #[test]

@@ -60,6 +60,8 @@ twice as large and it took about 1.5 times as long on these texts.
 ## Speed
 
 Release build, 5,000 items of about 50 words, Intel Core i7-8750H (6 cores, 12 threads), no GPU.
+Measured with 1.0.0, which used all 12 threads. Since 1.0.1 the default is half of them: a build of 50
+long parts took 2.1 s instead of 1.9 s, with a third less processor time.
 
 | Action | Target | Measured |
 |---|---|---|

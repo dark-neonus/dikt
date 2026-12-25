@@ -14,7 +14,9 @@ pub mod settings;
 pub mod setup;
 pub mod store;
 pub mod text;
+pub mod threads;
 pub mod tokenizer;
+pub mod update;
 pub mod views;
 pub mod yaml;
 

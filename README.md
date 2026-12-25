@@ -56,7 +56,7 @@ in the project's `.venv`, and plain `dikt` otherwise. Override with `--command`.
 | Marked section in `AGENTS.md` / `CLAUDE.md` | dikt | Short pointer to the rules (`--agents agents-md`, `claude`) |
 
 Running `init` again is safe: it creates anything that is missing and reports
-what differs. `dikt init --refresh` (for example after upgrading dikt) rewrites
+what differs. `dikt how-to-update` explains how to move to a new version. `dikt init --refresh` rewrites
 the managed files and the marked `<!-- dikt:start -->…<!-- dikt:end -->`
 sections. It never touches items, reports, `tags.yaml`, procedures, Inbox or
 Scratch. Text outside the marked sections of your `AGENTS.md`/`CLAUDE.md` is
@@ -108,6 +108,7 @@ $ dikt search "що любить мій кіт?" --limit 2
   keywords only.
 - **Local.** The model runs on the CPU. Your records and questions are never sent anywhere.
 - **Always current.** The index notices changed files by itself. It is gitignored and can be deleted.
+- **Leaves your computer usable.** Indexing uses half of the processor cores. `--threads N` changes that.
 - **Filters** by type, status, tag, author, dates, relations and any other metadata.
 - **Documents too.** `dikt convert report.pdf` turns the text of PDF, Office and CSV files into
   Markdown, and `dikt search "..." --in docs` searches it.

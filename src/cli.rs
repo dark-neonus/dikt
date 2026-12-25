@@ -20,6 +20,8 @@ use crate::store::{
     Change, Item, Items, Store, created_micros, default_author, discover_root, parse_date, prefix,
     require, today,
 };
+use crate::threads;
+use crate::update::how_to_update;
 use crate::views::{backlog_text, report as generate_report, review_reasons};
 use crate::yaml::py_json;
 
@@ -271,12 +273,18 @@ enum Command {
         fields: Vec<String>,
         #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
         limit: u64,
+        /// Processor threads to use [default: half of the logical cores, or `threads` in dikt.toml].
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..=i64::from(threads::MOST)))]
+        threads: Option<u16>,
         /// Machine-readable JSON output.
         #[arg(long = "json")]
         as_json: bool,
     },
     /// Manage the local search index and the semantic model.
     Index {
+        /// Processor threads to use [default: half of the logical cores, or `threads` in dikt.toml].
+        #[arg(long, value_name = "N", global = true, value_parser = clap::value_parser!(u16).range(1..=i64::from(threads::MOST)))]
+        threads: Option<u16>,
         #[command(subcommand)]
         action: IndexAction,
     },
@@ -293,6 +301,8 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Print how to update dikt, step by step. Changes nothing and needs no internet access.
+    HowToUpdate,
     /// Show what changed in each version of dikt.
     Changelog,
     /// Meow.
@@ -587,6 +597,7 @@ fn execute(cli: Cli, io: &mut Io) -> Result<()> {
     }
     match cli.command {
         Command::Changelog => return io.line(CHANGELOG.trim_end()),
+        Command::HowToUpdate => return io.line(how_to_update().trim_end()),
         Command::Meow => return io.line(CAT),
         _ => {}
     }
@@ -596,7 +607,9 @@ fn execute(cli: Cli, io: &mut Io) -> Result<()> {
         store = store.with_author(author);
     }
     match cli.command {
-        Command::Init { .. } | Command::Changelog | Command::Meow => unreachable!(),
+        Command::Init { .. } | Command::HowToUpdate | Command::Changelog | Command::Meow => {
+            unreachable!()
+        }
         Command::Add {
             kind,
             title,
@@ -908,6 +921,7 @@ fn execute(cli: Cli, io: &mut Io) -> Result<()> {
             due_before,
             fields,
             limit,
+            threads,
             as_json,
         } => {
             for kind in &kind {
@@ -939,21 +953,31 @@ fn execute(cli: Cli, io: &mut Io) -> Result<()> {
             if corpus == Corpus::Docs && !filters.is_empty() {
                 bail!("Filters describe items and cannot be used with --in docs");
             }
+            threads::limit(threads, &Settings::load(&store)?);
             let outcome = search(&store, corpus, &question, &filters, limit as usize)?;
             show(io, &question, &outcome, as_json)
         }
-        Command::Index { action } => match action {
-            IndexAction::Setup { from } => {
-                let folder = setup::install(from.as_deref(), &mut |line| {
-                    let _ = writeln!(io.err, "{line}");
-                    let _ = io.err.flush();
-                })?;
-                io.line(format!("Model ready: {}", folder.display()))?;
-                build_index(io, &store, false)
+        Command::Index { threads, action } => {
+            let origin = threads::limit(threads, &Settings::load(&store)?);
+            match action {
+                IndexAction::Setup { from } => {
+                    let folder = setup::install(from.as_deref(), &mut |line| {
+                        let _ = writeln!(io.err, "{line}");
+                        let _ = io.err.flush();
+                    })?;
+                    io.line(format!("Model ready: {}", folder.display()))?;
+                    build_index(io, &store, false)
+                }
+                IndexAction::Build { full } => build_index(io, &store, full),
+                IndexAction::Status => {
+                    index_status(io, &store)?;
+                    io.line(format!(
+                        "Threads: {} ({origin})",
+                        rayon::current_num_threads()
+                    ))
+                }
             }
-            IndexAction::Build { full } => build_index(io, &store, full),
-            IndexAction::Status => index_status(io, &store),
-        },
+        }
         Command::Convert { file, name, force } => {
             io.line(convert(&store, &file, name.as_deref(), force)?)
         }
